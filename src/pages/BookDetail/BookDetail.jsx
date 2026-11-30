@@ -1,3 +1,4 @@
+import AppDialog from '../../components/Dialog/AppDialog';
 import { useEffect, useRef, useState } from 'react';
 import { supabase } from '../../supabaseClient';
 import {
@@ -34,7 +35,37 @@ import EditReview from '../../components/Reviews/EditReview';
 import ReviewModal from '../../components/Reviews/ReviewModal';
 import ReviewForm from '../../reviews/ReviewForm';
 
+import CompatibilityLabel from '../../components/Reviews/CompatibilityLabel';
 import './BookDetail.css';
+
+
+
+// RR-10: Retrieve compatibility scores for visible reviewers
+async function loadCompatibilityScores(bookId, authorIds, currentUserId) {
+  const uniqueIds = [...new Set(authorIds.filter(Boolean))]
+    .filter((id) => id !== currentUserId);
+
+  const results = await Promise.all(
+    uniqueIds.map(async (reviewerId) => {
+      const { data, error } = await supabase.rpc(
+        'get_review_compatibility',
+        {
+          p_book_id: bookId,
+          p_reviewer_id: reviewerId,
+        }
+      );
+
+      if (error) {
+        console.warn('Compatibility unavailable:', error.message);
+        return [reviewerId, null];
+      }
+
+      return [reviewerId, data];
+    })
+  );
+
+  return new Map(results);
+}
 
 const SHELF_NAME_SUGGESTIONS = [
   'Comfort Reads',
@@ -56,6 +87,7 @@ export default function BookDetail({ book, user, onBack, onUpdateStatus }) {
 
   // Chapter Reaction Modal state (RR-06 + Edit/Delete)
   const [showReactionModal, setShowReactionModal] = useState(false);
+  const [appError, setAppError] = useState('');
   const [editingReaction, setEditingReaction] = useState(null);
   const [deletingReaction, setDeletingReaction] = useState(null);
   const [isDeletingReaction, setIsDeletingReaction] = useState(false);
@@ -72,6 +104,7 @@ export default function BookDetail({ book, user, onBack, onUpdateStatus }) {
 
   // Reviews state (populated strictly from Supabase)
   const [reviewsList, setReviewsList] = useState([]);
+  const [compatibilityScores, setCompatibilityScores] = useState({});
   const [editingReview, setEditingReview] = useState(null);
   const [deletingReview, setDeletingReview] = useState(null);
   const [creatingReview, setCreatingReview] = useState(false);
@@ -262,6 +295,56 @@ export default function BookDetail({ book, user, onBack, onUpdateStatus }) {
     };
   }, [resolvedBookId, user?.id]);
 
+const compatibilityAuthorIds = [
+  ...new Set([
+    ...reviewsList.map((review) => review.userId),
+    ...allBookReactions.map((reaction) => reaction.userId),
+  ]),
+]
+  .filter((id) => id && id !== user?.id)
+  .sort()
+  .join(',');
+
+
+
+useEffect(() => {
+  let cancelled = false;
+
+  // Clear old scores when the book, user, or authors change.
+  setCompatibilityScores({});
+
+  if (!resolvedBookId || !user?.id || !compatibilityAuthorIds) {
+    return () => {
+      cancelled = true;
+    };
+  }
+
+  const authorIds = compatibilityAuthorIds.split(',');
+
+  async function fetchScores() {
+    try {
+      const scores = await loadCompatibilityScores(
+        resolvedBookId,
+        authorIds,
+        user.id
+      );
+
+      if (!cancelled) {
+        setCompatibilityScores(Object.fromEntries(scores));
+      }
+    } catch (error) {
+      console.warn('Could not load compatibility scores:', error);
+    }
+  }
+
+  fetchScores();
+
+  return () => {
+    cancelled = true;
+  };
+}, [resolvedBookId, user?.id, compatibilityAuthorIds]);
+
+
   // Load the saved reading status and the user's shelves for this book.
   useEffect(() => {
     if (!user?.id || !resolvedBookId) return;
@@ -300,7 +383,20 @@ export default function BookDetail({ book, user, onBack, onUpdateStatus }) {
       );
       const rect = trigger?.getBoundingClientRect();
       if (rect) {
-        setMenuAbove(window.innerHeight - rect.bottom < STATUS_MENU_HEIGHT);
+        const gap = 16;
+        const spaceAbove = Math.max(0, rect.top - gap);
+        const spaceBelow = Math.max(0, window.innerHeight - rect.bottom - gap);
+
+        const openAbove =
+          spaceBelow < STATUS_MENU_HEIGHT &&
+          spaceAbove > spaceBelow;
+
+        setMenuAbove(openAbove);
+
+        statusMenuRef.current.style.setProperty(
+          '--status-menu-max-height',
+          `${openAbove ? spaceAbove : spaceBelow}px`
+        );
       }
     }
     setShowDropdown((prev) => !prev);
@@ -381,12 +477,11 @@ export default function BookDetail({ book, user, onBack, onUpdateStatus }) {
     // Currently Reading / Finished / Did Not Finish
     setStatusSaving(true);
     try {
-      let evicted = [];
-
       // Only one book can hold the "current read" slot. Hand it over first:
       // the previous holder loses its status and leaves the Current Reads
       // shelf, otherwise saving this book as currently reading violates the
       // one_current_read_per_user unique index and the whole save fails.
+      let evicted = [];
       if (option === 'Currently Reading' && user?.id) {
         evicted = await clearOtherCurrentReads(user.id, resolvedBookId);
 
@@ -547,8 +642,13 @@ export default function BookDetail({ book, user, onBack, onUpdateStatus }) {
     (shelf.books || []).some((b) => (b.book_id || b.id) === resolvedBookId)
   );
 
+  const isFavoritesFull = (shelf) =>
+    /^top\s*4\s*favorites$/i.test((shelf.name || '').trim()) &&
+    Math.max(shelf.bookCount ?? 0, (shelf.books || []).length) >= 4;
+
   const shelvesWithoutBook = userShelves.filter(
     (shelf) =>
+      !isFavoritesFull(shelf) &&
       !(shelf.books || []).some((b) => (b.book_id || b.id) === resolvedBookId)
   );
 
@@ -613,6 +713,16 @@ export default function BookDetail({ book, user, onBack, onUpdateStatus }) {
 
   const handleConfirmAddToShelves = async () => {
     if (!user?.id || selectedShelves.size === 0) return;
+
+    if (statusSaving) return;
+
+    if (userShelves.some(shelf =>
+      selectedShelves.has(shelf.id) && isFavoritesFull(shelf)
+    )) {
+      setStatusError('You can only have 4 favorites. Remove a book first.');
+      return;
+    }
+
 
     setStatusSaving(true);
     setStatusError('');
@@ -763,7 +873,7 @@ export default function BookDetail({ book, user, onBack, onUpdateStatus }) {
       setDeletingReaction(null);
     } catch (err) {
       console.error('Failed to delete chapter reaction:', err);
-      alert(err.message || 'Could not delete your reaction. Please try again.');
+      setAppError(err.message || 'Could not delete your reaction. Please try again.');
     } finally {
       setIsDeletingReaction(false);
     }
@@ -974,14 +1084,36 @@ export default function BookDetail({ book, user, onBack, onUpdateStatus }) {
                   setEditingReview(null);
                 } catch (error) {
                   console.error('Could not update review:', error);
+<<<<<<< HEAD
                   alert(`Could not update your review: ${error.message || 'Please try again.'}`);
+=======
+                  setAppError('Could not update your review. Please try again.');
+>>>>>>> 5cfa249fb0601a0d0eb60feabb623b4eb46a8c44
                 }
               }}
             />
           ) : (
             <>
+              {user?.id &&
+                currentStatus === 'Finished' &&
+                !reviewsList.some(review => review.userId === user.id) && (
+                  <button
+                    type="button"
+                    className="write-review-btn"
+                    onClick={() => {
+                      setEditingReview(null);
+                      setCreatingReview(true);
+                    }}
+                  >
+                    + Write a Review
+                  </button>
+                )}
+
               <BookReviews
-                reviews={reviewsList}
+                reviews={reviewsList.map((review) => ({
+                  ...review,
+                  compatibilityScore: compatibilityScores[review.userId] ?? null,
+                }))}
                 currentUserId={user?.id}
                 onEdit={(review) => setEditingReview(review)}
                 onDelete={(review) => setDeletingReview(review)}
@@ -1003,7 +1135,7 @@ export default function BookDetail({ book, user, onBack, onUpdateStatus }) {
                       setDeletingReview(null);
                     } catch (error) {
                       console.error('Could not delete your review:', error);
-                      alert('Could not delete your review. Please try again.');
+                      setAppError('Could not delete your review. Please try again.');
                     }
                   }}
                 />
@@ -1147,8 +1279,13 @@ export default function BookDetail({ book, user, onBack, onUpdateStatus }) {
                           <div className="reviewer-avatar">
                             {react.reviewer.charAt(0)}
                           </div>
+
                           <div>
                             <h4 className="reviewer-name">{react.reviewer}</h4>
+
+                            {!isOwnReaction && (
+                              <CompatibilityLabel score={compatibilityScores[react.userId] ?? null}/>
+                            )}
                           </div>
                         </div>
                       </div>
@@ -1431,7 +1568,7 @@ export default function BookDetail({ book, user, onBack, onUpdateStatus }) {
                 <p className="shelf-picker-empty">
                   {userShelves.length === 0
                     ? 'You don’t have any shelves yet. Create one first.'
-                    : 'This book is already on all of your shelves.'}
+                    : 'No additional shelves are available for this book.'}
                 </p>
               ) : (
                 shelvesWithoutBook.map((shelf) => (
@@ -1550,6 +1687,15 @@ export default function BookDetail({ book, user, onBack, onUpdateStatus }) {
             </div>
           </div>
         </div>
+      )}
+
+      {appError && (
+        <AppDialog
+          title="Something Went Wrong"
+          message={appError}
+          confirmLabel="OK"
+          onConfirm={() => setAppError('')}
+        />
       )}
     </main>
   );

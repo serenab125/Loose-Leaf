@@ -13,7 +13,7 @@ import BookDetail from './pages/BookDetail/BookDetail'
 import ReviewsPreview from './components/Reviews/ReviewsPreview'
 import ReadingTimer from './components/Timer/Timer'
 import { supabase } from './supabaseClient'
-import { PROGRESS_KEY } from './quiz/useQuiz'
+import { getIncompleteQuizProgress } from './services/quizService'
 
 const skippedQuizKey = (userId) => `looseleaf_quiz_skipped_${userId}`
 
@@ -21,26 +21,83 @@ function readSkippedQuiz(userId) {
   return localStorage.getItem(skippedQuizKey(userId)) === 'true'
 }
 
-/**
- * A saved quiz counts as "unfinished" only while it is on a question step.
- * Step 0 is the introduction and step 3 is the loading/complete screen, so
- * neither should yank the user back into the quiz on every sign-in.
- */
-function hasUnfinishedQuiz() {
-  try {
-    const raw = localStorage.getItem(PROGRESS_KEY)
-    if (!raw) return false
-    const step = JSON.parse(raw)?.step
-    return step === 1 || step === 2
-  } catch {
-    return false
-  }
-}
-
 function App() {
   const { user, logout, initializing } = useAuth()
 
   const [currentBook, setCurrentBook] = useState(null)
+  const [isRetakingQuiz, setIsRetakingQuiz] = useState(false)
+  const [savedQuizProgress, setSavedQuizProgress] = useState(null)
+
+  const [themePreference, setThemePreference] = useState({
+    userId: null,
+    enabled: false
+  })
+
+  const darkMode = Boolean(
+    user?.id &&
+    themePreference.userId === user.id &&
+    themePreference.enabled
+  )
+
+  useEffect(() => {
+    let cancelled = false
+
+    if (!user?.id || initializing) return
+
+    async function loadTheme() {
+      const { data, error } = await supabase
+        .from('profiles')
+        .select('dark_mode')
+        .eq('id', user.id)
+        .maybeSingle()
+
+      if (cancelled) return
+
+      if (error) {
+        console.error('Could not load theme preference:', error)
+        return
+      }
+
+      setThemePreference({
+        userId: user.id,
+        enabled: data?.dark_mode === true
+      })
+    }
+
+    loadTheme()
+
+    return () => { cancelled = true }
+  }, [user?.id, initializing])
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = darkMode ? 'dark' : 'light'
+  }, [darkMode])
+
+  const setDarkMode = async (enabled) => {
+    if (!user?.id) return
+
+    const userId = user.id
+    const previous = darkMode
+
+    setThemePreference({ userId, enabled })
+
+    const { data, error } = await supabase
+      .from('profiles')
+      .update({ dark_mode: enabled })
+      .eq('id', userId)
+      .select('id')
+      .single()
+
+    if (error || !data) {
+      console.error('Could not save theme preference:', error)
+      setThemePreference(current =>
+        current.userId === userId && current.enabled === enabled
+          ? { userId, enabled: previous }
+          : current
+      )
+    }
+  }
+
   const [view, setView] = useState(() => {
     if (window.location.pathname === '/reset-password') return 'reset'
     return 'login'
@@ -54,6 +111,8 @@ function App() {
   if (user?.id !== gateUserId) {
     setGateUserId(user?.id)
     setQuizReady(false)
+    setSavedQuizProgress(null)
+    setIsRetakingQuiz(false)
   }
 
   useEffect(() => {
@@ -82,12 +141,22 @@ function App() {
           Object.keys(data.reading_preferences).length > 0
       )
 
+      const draft = await getIncompleteQuizProgress(user.id, {
+        client: supabase
+      })
+
+      if (cancelled) return
+
+      setSavedQuizProgress(
+        draft
+          ? { step: draft.current_step === 2 ? 2 : 1, answers: draft.answers || {} }
+          : { step: 0, answers: data?.reading_preferences || {} }
+      )
+
       setView(
-        hasUnfinishedQuiz()
-          ? 'quiz'
-          : completedQuiz || readSkippedQuiz(user.id)
-            ? 'home'
-            : 'quiz'
+        draft || completedQuiz || readSkippedQuiz(user.id)
+          ? 'home'
+          : 'quiz'
       )
       setQuizReady(true)
     }
@@ -166,10 +235,7 @@ function App() {
             user={user}
             skippedQuiz={readSkippedQuiz(user.id)}
             onRetakeQuiz={() => {
-              localStorage.setItem(
-                PROGRESS_KEY,
-                JSON.stringify({ step: 0, answers: {} })
-              )
+              setIsRetakingQuiz(true)
               setView('quiz')
             }}
             onNavigateToSearch={() => setView('search')}
@@ -179,25 +245,38 @@ function App() {
           <Search onSelectBook={(book) => setCurrentBook(book)} />
         ) : view === 'profile' ? (
           <Profile
+            darkMode={darkMode}
+            setDarkMode={setDarkMode}
             user={user}
             logout={handleLogout}
             onSelectBook={(book) => setCurrentBook(book)}
           />
         ) : view === 'timer' ? (
-          <ReadingTimer />
+          <ReadingTimer key={user.id} user={user} />
         ) : view === 'reviews-preview' ? (
           <ReviewsPreview />
         ) : (
           <Quiz
+            key={user.id}
             user={user}
-            onSkip={() => {
-              localStorage.setItem(skippedQuizKey(user.id), 'true')
-              localStorage.removeItem(PROGRESS_KEY)
+            isRetake={isRetakingQuiz}
+            savedProgress={savedQuizProgress}
+            onProgressSaved={(progress) => {
+              setSavedQuizProgress(progress)
+            }}
+            onExit={() => {
+              setIsRetakingQuiz(false)
               setView('home')
             }}
-            onComplete={() => {
+            onSkip={() => {
+              setIsRetakingQuiz(false)
+              localStorage.setItem(skippedQuizKey(user.id), 'true')
+              setView('home')
+            }}
+            onComplete={(answers) => {
+              setSavedQuizProgress({ step: 0, answers })
+              setIsRetakingQuiz(false)
               localStorage.removeItem(skippedQuizKey(user.id))
-              localStorage.removeItem(PROGRESS_KEY)
               setView('home')
             }}
           />
