@@ -336,11 +336,47 @@
   font-size: 14px;
 }
 
+.profile-link-avatar {
+  padding: 0;
+  border: 0;
+  font: inherit;
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.profile-link-avatar:disabled {
+  cursor: default;
+}
+
+.profile-link-avatar img {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
 .reviewer-name {
   font-size: 14px;
   font-weight: 600;
   color: var(--ll-color-5b3113, #5b3113);
   margin: 0;
+}
+
+.profile-link-name {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.profile-link-name:hover:not(:disabled) {
+  text-decoration: underline;
+}
+
+.profile-link-name:disabled {
+  cursor: default;
 }
 
 .reviewer-match {

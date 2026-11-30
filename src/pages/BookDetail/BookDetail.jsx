@@ -36,6 +36,7 @@ import ReviewModal from '../../components/Reviews/ReviewModal';
 import ReviewForm from '../../reviews/ReviewForm';
 
 import CompatibilityLabel from '../../components/Reviews/CompatibilityLabel';
+import UserProfile from '../UserProfile/UserProfile';
 import './BookDetail.css';
 
 
@@ -84,6 +85,7 @@ export default function BookDetail({ book, user, onBack, onUpdateStatus }) {
   const statusMenuRef = useRef(null);
   const [currentStatus, setCurrentStatus] = useState('Set Status');
   const [activeTab, setActiveTab] = useState('reviews');
+  const [viewingProfileUserId, setViewingProfileUserId] = useState(null);
 
   // Chapter Reaction Modal state (RR-06 + Edit/Delete)
   const [showReactionModal, setShowReactionModal] = useState(false);
@@ -211,6 +213,30 @@ export default function BookDetail({ book, user, onBack, onUpdateStatus }) {
 
       try {
         const dbReactions = await fetchBookPageReactions(resolvedBookId);
+        let reactionProfilesById = new Map();
+        const reactionUserIds = [
+          ...new Set((dbReactions || []).map((row) => row.user_id).filter(Boolean)),
+        ];
+
+        if (reactionUserIds.length > 0) {
+          try {
+            const { data: reactionProfiles, error: reactionProfilesError } =
+              await supabase.rpc('get_public_profiles', {
+                p_user_ids: reactionUserIds,
+              });
+
+            if (reactionProfilesError) {
+              console.warn('Could not load reaction authors:', reactionProfilesError);
+            } else {
+              reactionProfilesById = new Map(
+                (reactionProfiles || []).map((profile) => [profile.id, profile])
+              );
+            }
+          } catch (profileError) {
+            console.warn('Could not load reaction authors:', profileError);
+          }
+        }
+
         if (!cancelled) {
           const formatted = dbReactions.map((row) => ({
             id: row.id,
@@ -218,7 +244,15 @@ export default function BookDetail({ book, user, onBack, onUpdateStatus }) {
             reviewer:
               row.user_id === user?.id
                 ? 'You'
-                : row.reviewer_name || 'Reader',
+                : reactionProfilesById.get(row.user_id)?.full_name ||
+                  row.reviewer_name ||
+                  'Reader',
+            profilePhotoUrl: reactionProfilesById.get(row.user_id)?.photo_object
+              ? supabase.storage
+                  .from('profile_images')
+                  .getPublicUrl(reactionProfilesById.get(row.user_id).photo_object)
+                  .data.publicUrl
+              : '',
             chapterNumber: Number(row.page_number),
             text: row.reaction,
           }));
@@ -250,21 +284,25 @@ export default function BookDetail({ book, user, onBack, onUpdateStatus }) {
             ...new Set((dbReviews || []).map((row) => row.user_id)),
           ];
 
-          const { data: reviewerProfiles, error: profilesError } =
-            await supabase
-              .from('profiles')
-              .select('id, full_name')
-              .in('id', reviewerIds);
-
-          if (profilesError) {
-            console.warn('Could not load reviewer names:', profilesError);
+          let reviewerProfiles = [];
+          if (reviewerIds.length > 0) {
+            try {
+              const { data, error: profilesError } = await supabase.rpc(
+                'get_public_profiles',
+                { p_user_ids: reviewerIds }
+              );
+              if (profilesError) {
+                console.warn('Could not load reviewer names:', profilesError);
+              } else {
+                reviewerProfiles = data || [];
+              }
+            } catch (profileError) {
+              console.warn('Could not load reviewer names:', profileError);
+            }
           }
 
-          const namesById = new Map(
-            (reviewerProfiles || []).map((profile) => [
-              profile.id,
-              profile.full_name,
-            ])
+          const profilesById = new Map(
+            reviewerProfiles.map((profile) => [profile.id, profile])
           );
 
           const formattedReviews = (dbReviews || []).map((row) => ({
@@ -273,7 +311,13 @@ export default function BookDetail({ book, user, onBack, onUpdateStatus }) {
             authorName:
               row.user_id === user?.id
                 ? 'You'
-                : namesById.get(row.user_id) || 'Reader',
+                : profilesById.get(row.user_id)?.full_name || 'Reader',
+            authorPhotoUrl: profilesById.get(row.user_id)?.photo_object
+              ? supabase.storage
+                  .from('profile_images')
+                  .getPublicUrl(profilesById.get(row.user_id).photo_object)
+                  .data.publicUrl
+              : '',
             rating: row.rating_out_of_10 / 2,
             ratingOutOf10: row.rating_out_of_10,
             text: row.review_text,
@@ -879,6 +923,15 @@ useEffect(() => {
     }
   };
 
+  if (viewingProfileUserId) {
+    return (
+      <UserProfile
+        userId={viewingProfileUserId}
+        onBack={() => setViewingProfileUserId(null)}
+      />
+    );
+  }
+
   return (
     <main
       className={`book-detail-page ${
@@ -1084,11 +1137,7 @@ useEffect(() => {
                   setEditingReview(null);
                 } catch (error) {
                   console.error('Could not update review:', error);
-<<<<<<< HEAD
-                  alert(`Could not update your review: ${error.message || 'Please try again.'}`);
-=======
                   setAppError('Could not update your review. Please try again.');
->>>>>>> 5cfa249fb0601a0d0eb60feabb623b4eb46a8c44
                 }
               }}
             />
@@ -1115,6 +1164,7 @@ useEffect(() => {
                   compatibilityScore: compatibilityScores[review.userId] ?? null,
                 }))}
                 currentUserId={user?.id}
+                onViewProfile={setViewingProfileUserId}
                 onEdit={(review) => setEditingReview(review)}
                 onDelete={(review) => setDeletingReview(review)}
               />
@@ -1276,12 +1326,29 @@ useEffect(() => {
 
                       <div className="review-card-header">
                         <div className="reviewer-profile">
-                          <div className="reviewer-avatar">
-                            {react.reviewer.charAt(0)}
-                          </div>
+                          <button
+                            type="button"
+                            className="reviewer-avatar profile-link-avatar"
+                            aria-label={`View ${react.reviewer}'s profile`}
+                            onClick={() => setViewingProfileUserId(react.userId)}
+                            disabled={!react.userId}
+                          >
+                            {react.profilePhotoUrl ? (
+                              <img src={react.profilePhotoUrl} alt="" />
+                            ) : (
+                              react.reviewer.charAt(0)
+                            )}
+                          </button>
 
                           <div>
-                            <h4 className="reviewer-name">{react.reviewer}</h4>
+                            <button
+                              type="button"
+                              className="reviewer-name profile-link-name"
+                              onClick={() => setViewingProfileUserId(react.userId)}
+                              disabled={!react.userId}
+                            >
+                              {react.reviewer}
+                            </button>
 
                             {!isOwnReaction && (
                               <CompatibilityLabel score={compatibilityScores[react.userId] ?? null}/>
