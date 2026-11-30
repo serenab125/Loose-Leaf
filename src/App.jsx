@@ -15,6 +15,44 @@ import ReadingTimer from './components/Timer/Timer'
 import { supabase } from './supabaseClient'
 import { getIncompleteQuizProgress } from './services/quizService'
 
+const PAGE_ROUTES = {
+  home: '/home',
+  search: '/search',
+  profile: '/profile',
+  timer: '/timer',
+}
+
+function getViewFromUrl() {
+  const path = window.location.pathname
+  if (path === '/reset-password') return 'reset'
+  return Object.entries(PAGE_ROUTES).find(
+    ([, route]) => route === path
+  )?.[0] || 'home'
+}
+
+function getBookId(book) {
+  return book?.bookId || book?.book_id ||
+    book?.open_library_id || book?.id
+}
+
+const bookStorageKey = (userId) =>
+  `looseleaf_navigation_books_${userId}`
+
+function readSavedBook(userId) {
+  try {
+    const path = window.location.pathname
+    if (!path.startsWith('/book/')) return null
+    const id = decodeURIComponent(path.slice(6))
+    const books = JSON.parse(
+      sessionStorage.getItem(bookStorageKey(userId)) || '{}'
+    )
+    const book = books[id]
+    return book && String(getBookId(book)) === id ? book : null
+  } catch {
+    return null
+  }
+}
+
 const skippedQuizKey = (userId) => `looseleaf_quiz_skipped_${userId}`
 
 function readSkippedQuiz(userId) {
@@ -120,6 +158,24 @@ function App() {
 
     let cancelled = false
 
+    function restoreNavigation() {
+      const book = readSavedBook(user.id)
+      const nextView = getViewFromUrl()
+      setCurrentBook(book)
+      setView(nextView)
+
+      if (!book && nextView !== 'reset') {
+        window.history.replaceState(
+          {}, '', PAGE_ROUTES[nextView] || '/home'
+        )
+      }
+    }
+
+    if (window.location.pathname === '/reset-password') {
+      setQuizReady(true)
+      return
+    }
+
     async function checkQuizHistory() {
       const { data, error } = await supabase
         .from('profiles')
@@ -131,7 +187,7 @@ function App() {
 
       if (error) {
         console.error('Could not check quiz history:', error)
-        setView('home')
+        restoreNavigation()
         setQuizReady(true)
         return
       }
@@ -153,11 +209,12 @@ function App() {
           : { step: 0, answers: data?.reading_preferences || {} }
       )
 
-      setView(
-        draft || completedQuiz || readSkippedQuiz(user.id)
-          ? 'home'
-          : 'quiz'
-      )
+      if (draft || completedQuiz || readSkippedQuiz(user.id)) {
+        restoreNavigation()
+      } else {
+        setCurrentBook(null)
+        setView('quiz')
+      }
       setQuizReady(true)
     }
 
@@ -170,14 +227,61 @@ function App() {
 
   const handleLogout = async () => {
     await logout()
+    sessionStorage.removeItem(bookStorageKey(user.id))
     setCurrentBook(null)
+    window.history.replaceState({}, '', '/')
     setView('login')
   }
 
   const goTo = (nextView) => {
     setCurrentBook(null)
     setView(nextView)
+    const route = PAGE_ROUTES[nextView]
+    if (route && window.location.pathname !== route) {
+      window.history.pushState({}, '', route)
+    }
   }
+
+  const openBook = (book) => {
+    const id = getBookId(book)
+    if (!book || !id || !user?.id) return
+
+    try {
+      const key = bookStorageKey(user.id)
+      const books = JSON.parse(
+        sessionStorage.getItem(key) || '{}'
+      )
+      books[id] = book
+      sessionStorage.setItem(key, JSON.stringify(books))
+    } catch (error) {
+      console.error('Could not cache book:', error)
+    }
+
+    const route = `/book/${encodeURIComponent(id)}`
+    if (window.location.pathname !== route) {
+      window.history.pushState({}, '', route)
+    }
+    setCurrentBook(book)
+  }
+
+  useEffect(() => {
+    if (!user?.id || !quizReady || view === 'quiz') return
+
+    const handlePopState = () => {
+      const book = readSavedBook(user.id)
+      setCurrentBook(book)
+      setView(getViewFromUrl())
+
+      if (!book && window.location.pathname.startsWith('/book/')) {
+        window.history.replaceState({}, '', '/home')
+      }
+    }
+
+    window.addEventListener('popstate', handlePopState)
+    return () => {
+      window.removeEventListener('popstate', handlePopState)
+    }
+  }, [user?.id, quizReady, view])
 
   if (initializing || (user && !quizReady && view !== 'reset')) {
     return (
@@ -218,7 +322,7 @@ function App() {
         <BookDetail
           book={currentBook}
           user={user}
-          onBack={() => setCurrentBook(null)}
+          onBack={() => goTo(view === 'reset' ? 'home' : view)}
           onUpdateStatus={(book, status) => {
             console.log(`Updated ${book?.title} to status: ${status}`)
           }}
@@ -238,18 +342,19 @@ function App() {
               setIsRetakingQuiz(true)
               setView('quiz')
             }}
-            onNavigateToSearch={() => setView('search')}
-            onSelectBook={(book) => setCurrentBook(book)}
+            onNavigateToSearch={() => goTo('search')}
+            onNavigateToTimer={() => goTo('timer')}
+            onSelectBook={openBook}
           />
         ) : view === 'search' ? (
-          <Search onSelectBook={(book) => setCurrentBook(book)} />
+          <Search onSelectBook={openBook} />
         ) : view === 'profile' ? (
           <Profile
             darkMode={darkMode}
             setDarkMode={setDarkMode}
             user={user}
             logout={handleLogout}
-            onSelectBook={(book) => setCurrentBook(book)}
+            onSelectBook={openBook}
           />
         ) : view === 'timer' ? (
           <ReadingTimer key={user.id} user={user} />
@@ -266,18 +371,18 @@ function App() {
             }}
             onExit={() => {
               setIsRetakingQuiz(false)
-              setView('home')
+              goTo('home')
             }}
             onSkip={() => {
               setIsRetakingQuiz(false)
               localStorage.setItem(skippedQuizKey(user.id), 'true')
-              setView('home')
+              goTo('home')
             }}
             onComplete={(answers) => {
               setSavedQuizProgress({ step: 0, answers })
               setIsRetakingQuiz(false)
               localStorage.removeItem(skippedQuizKey(user.id))
-              setView('home')
+              goTo('home')
             }}
           />
         )}
