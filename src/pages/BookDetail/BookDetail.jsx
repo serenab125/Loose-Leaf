@@ -36,6 +36,7 @@ import ReviewModal from '../../components/Reviews/ReviewModal';
 import ReviewForm from '../../reviews/ReviewForm';
 
 import CompatibilityLabel from '../../components/Reviews/CompatibilityLabel';
+import BackNavigationButton from '../../components/Navigation/BackNavigationButton';
 import UserProfile from '../UserProfile/UserProfile';
 import './BookDetail.css';
 
@@ -85,6 +86,8 @@ export default function BookDetail({
   onBack,
   onUpdateStatus,
   onReturnToOriginalBook,
+  navigationDepth = 1,
+  originLabel = 'original page',
 }) {
   const [showDropdown, setShowDropdown] = useState(false);
   const [menuAbove, setMenuAbove] = useState(false);
@@ -950,14 +953,18 @@ useEffect(() => {
     setViewingProfileUserId(null);
   });
 
+  const handleBackOne = onBack || handleReturnToOriginalBook;
+
   if (profileSelectedBook) {
     return (
       <BookDetail
-        book={profileSelectedBook}
+        book={profileSelectedBook.book}
         user={user}
         onBack={() => setProfileSelectedBook(null)}
         onUpdateStatus={onUpdateStatus}
         onReturnToOriginalBook={handleReturnToOriginalBook}
+        navigationDepth={profileSelectedBook.navigationDepth}
+        originLabel={originLabel}
       />
     );
   }
@@ -968,15 +975,20 @@ useEffect(() => {
         userId={viewingProfileUserId}
         onBack={() => setViewingProfileUserId(null)}
         onReturnToOriginalBook={handleReturnToOriginalBook}
-        onSelectBook={(selectedBook) => {
+        navigationDepth={navigationDepth + 1}
+        originLabel={originLabel}
+        onSelectBook={(selectedBook, selectedDepth) => {
           if (!selectedBook) return;
           const bookId = selectedBook.book_id || selectedBook.bookId ||
             selectedBook.id || selectedBook.open_library_id;
           setProfileSelectedBook({
-            ...selectedBook,
-            id: bookId,
-            bookId,
-            coverUrl: selectedBook.cover_url || selectedBook.coverUrl || selectedBook.cover,
+            book: {
+              ...selectedBook,
+              id: bookId,
+              bookId,
+              coverUrl: selectedBook.cover_url || selectedBook.coverUrl || selectedBook.cover,
+            },
+            navigationDepth: selectedDepth || navigationDepth + 2,
           });
         }}
       />
@@ -991,9 +1003,12 @@ useEffect(() => {
     >
       {/* Top Header Navigation */}
       <header className="book-detail-header">
-        <button type="button" className="book-detail-back-btn" onClick={onBack}>
-          ← Back
-        </button>
+        <BackNavigationButton
+          depth={navigationDepth}
+          originLabel={originLabel}
+          onBackOne={handleBackOne}
+          onReturnToOrigin={handleReturnToOriginalBook}
+        />
       </header>
 
       {/* Hero / Book Information */}

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../../supabaseClient';
 import { fetchUserShelvesWithBooks } from '../../services/shelfService';
+import BackNavigationButton from '../../components/Navigation/BackNavigationButton';
 import './UserProfile.css';
 
 const PROFILE_PHOTO_BUCKET = 'profile_images';
@@ -56,6 +57,8 @@ export default function UserProfile({
   onBack,
   onReturnToOriginalBook,
   onSelectBook,
+  navigationDepth = 1,
+  originLabel = 'original page',
 }) {
   const [profile, setProfile] = useState(null);
   const [shelves, setShelves] = useState([]);
@@ -124,40 +127,22 @@ export default function UserProfile({
   const finishedBooks = finishedShelf?.books || [];
   const activeShelf = shelves.find((shelf) => shelf.id === activeShelfId) || null;
   const handleReturnToOriginalBook = onReturnToOriginalBook || onBack;
+  const handleBackOne = () => {
+    if (activeShelfId) setActiveShelfId(null);
+    else onBack?.();
+  };
 
   return (
     <main className="public-profile-page">
       <header className="public-profile-header">
-        {activeShelf ? (
-          <button
-            type="button"
-            className="public-profile-back"
-            onClick={() => setActiveShelfId(null)}
-            aria-label="Back to this reader's profile"
-          >
-            <span aria-hidden="true">←</span> Back to profile
-          </button>
-        ) : (
-          <button
-            type="button"
-            className="public-profile-back"
-            onClick={onBack}
-            aria-label="Go back to the book page"
-          >
-            <span aria-hidden="true">←</span> Back to book
-          </button>
-        )}
+        <BackNavigationButton
+          depth={navigationDepth + (activeShelf ? 1 : 0)}
+          originLabel={originLabel}
+          onBackOne={handleBackOne}
+          onReturnToOrigin={handleReturnToOriginalBook}
+        />
         <h1 className="public-profile-title">Profile</h1>
-        <button
-          type="button"
-          className="public-profile-original-book"
-          onClick={handleReturnToOriginalBook}
-          aria-label="Return to the original book page"
-          title="Return to the original book page"
-        >
-          <span aria-hidden="true">↶</span>
-          <span>Original book</span>
-        </button>
+        <span className="public-profile-header-spacer" aria-hidden="true" />
       </header>
 
       {!userId ? (
@@ -203,7 +188,7 @@ export default function UserProfile({
                     type="button"
                     className="public-profile-shelf-book-row"
                     key={key}
-                    onClick={() => onSelectBook?.(selectedBook)}
+                    onClick={() => onSelectBook?.(selectedBook, navigationDepth + 2)}
                     disabled={!onSelectBook}
                     aria-label={`Open ${title}`}
                   >
@@ -261,7 +246,7 @@ export default function UserProfile({
                 <BookTiles
                   books={finishedBooks}
                   emptyMessage="No finished reads yet."
-                  onSelectBook={onSelectBook}
+                  onSelectBook={(book) => onSelectBook?.(book, navigationDepth + 1)}
                 />
               </div>
             )}
@@ -301,7 +286,7 @@ export default function UserProfile({
                         <BookTiles
                           books={books}
                           emptyMessage="No books on this shelf yet."
-                          onSelectBook={onSelectBook}
+                          onSelectBook={(book) => onSelectBook?.(book, navigationDepth + 1)}
                         />
                       </div>
                     </section>

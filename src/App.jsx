@@ -23,6 +23,14 @@ const PAGE_ROUTES = {
   timer: '/timer',
 }
 
+const ORIGIN_PAGE_LABELS = {
+  home: 'Home',
+  search: 'Search',
+  profile: 'Profile',
+  timer: 'Timer',
+  'reviews-preview': 'Reviews',
+}
+
 function getViewFromUrl() {
   const path = window.location.pathname
   if (path === '/reset-password') return 'reset'
@@ -72,6 +80,8 @@ function App() {
 
   const [currentBook, setCurrentBook] = useState(null)
   const [publicProfileId, setPublicProfileId] = useState(null)
+  // Counts opened book/profile pages, excluding the original navigation tab.
+  const [navigationDepth, setNavigationDepth] = useState(0)
   const [isRetakingQuiz, setIsRetakingQuiz] = useState(false)
   const [savedQuizProgress, setSavedQuizProgress] = useState(null)
 
@@ -188,9 +198,11 @@ function App() {
       const book = readSavedBook(user.id)
       const nextView = getViewFromUrl()
       const profileId = readPublicProfileId()
+      const savedDepth = Number(window.history.state?.looseleafDepth)
       setPublicProfileId(profileId)
       setCurrentBook(book)
       setView(nextView)
+      setNavigationDepth(savedDepth || (book || profileId ? 1 : 0))
 
       if (!book && !profileId && nextView !== 'reset') {
         window.history.replaceState(
@@ -266,13 +278,14 @@ function App() {
     setPublicProfileId(null)
     setCurrentBook(null)
     setView(nextView)
+    setNavigationDepth(0)
     const route = PAGE_ROUTES[nextView]
     if (route && window.location.pathname !== route) {
-      window.history.pushState({}, '', route)
+      window.history.pushState({ userId: user?.id, looseleafDepth: 0 }, '', route)
     }
   }
 
-  const openBook = (book) => {
+  const openBook = (book, requestedDepth) => {
     const id = getBookId(book)
     if (!book || !id || !user?.id) return
 
@@ -288,27 +301,45 @@ function App() {
     }
 
     const route = `/book/${encodeURIComponent(id)}`
+    const nextDepth = Number.isFinite(requestedDepth)
+      ? requestedDepth
+      : navigationDepth + 1
     if (window.location.pathname !== route) {
       window.history.pushState(
-        { looseleafBack: true, userId: user.id }, '', route
+        { looseleafBack: true, userId: user.id, looseleafDepth: nextDepth }, '', route
       )
     }
     setPublicProfileId(null)
     setCurrentBook(book)
+    setNavigationDepth(nextDepth)
   }
 
   const openPublicProfile = (profileId) => {
     if (!profileId || !user?.id) return
 
     const route = `/reader/${encodeURIComponent(profileId)}`
+    const nextDepth = navigationDepth + 1
     if (window.location.pathname !== route) {
       window.history.pushState(
-        { looseleafBack: true, userId: user.id }, '', route
+        { looseleafBack: true, userId: user.id, looseleafDepth: nextDepth }, '', route
       )
     }
 
     setCurrentBook(null)
     setPublicProfileId(profileId)
+    setNavigationDepth(nextDepth)
+  }
+
+  const returnToOrigin = () => {
+    const originView = view === 'reset' ? 'home' : view
+    const route = PAGE_ROUTES[originView] || PAGE_ROUTES.home
+    setPublicProfileId(null)
+    setCurrentBook(null)
+    setNavigationDepth(0)
+    setView(originView)
+    window.history.replaceState(
+      { userId: user?.id, looseleafDepth: 0 }, '', route
+    )
   }
 
   const navigateBack = () => {
@@ -317,7 +348,7 @@ function App() {
     if (state?.looseleafBack && state.userId === user?.id) {
       window.history.back()
     } else {
-      goTo(view === 'reset' ? 'home' : view)
+      returnToOrigin()
     }
   }
 
@@ -326,9 +357,12 @@ function App() {
 
     const handlePopState = () => {
       const book = readSavedBook(user.id)
-      setPublicProfileId(readPublicProfileId())
+      const profileId = readPublicProfileId()
+      const savedDepth = Number(window.history.state?.looseleafDepth)
+      setPublicProfileId(profileId)
       setCurrentBook(book)
       setView(getViewFromUrl())
+      setNavigationDepth(savedDepth || (book || profileId ? 1 : 0))
 
       if (!book && window.location.pathname.startsWith('/book/')) {
         window.history.replaceState({}, '', '/home')
@@ -375,19 +409,24 @@ function App() {
   }
 
   if (publicProfileId && view !== 'quiz') {
+    const originLabel = ORIGIN_PAGE_LABELS[view] || 'original page'
     return (
       <main>
         <UserProfile
           key={publicProfileId}
           userId={publicProfileId}
           onBack={navigateBack}
-          onSelectBook={openBook}
+          onReturnToOrigin={returnToOrigin}
+          navigationDepth={navigationDepth}
+          originLabel={originLabel}
+          onSelectBook={(book, depth) => openBook(book, depth)}
         />
       </main>
     )
   }
 
   if (currentBook) {
+    const originLabel = ORIGIN_PAGE_LABELS[view] || 'original page'
     return (
       <main>
         <BookDetail
@@ -396,6 +435,9 @@ function App() {
           book={currentBook}
           user={user}
           onBack={navigateBack}
+          onReturnToOriginalBook={returnToOrigin}
+          navigationDepth={navigationDepth}
+          originLabel={originLabel}
           onUpdateStatus={(book, status) => {
             console.log(`Updated ${book?.title} to status: ${status}`)
           }}
