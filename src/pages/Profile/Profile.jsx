@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import styles from './Profile.module.css';
 import AppDialog from '../../components/Dialog/AppDialog';
+import Cropper from 'react-easy-crop/lib/Cropper';
 import { supabase } from '../../supabaseClient';
 import {
   fetchUserShelvesWithBooks,
@@ -72,6 +73,10 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
   const [photoFile, setPhotoFile] = useState(null);
   const [photoUploadError, setPhotoUploadError] = useState('');
   const [photoUploading, setPhotoUploading] = useState(false);
+  const [showCropModal, setShowCropModal] = useState(false);
+  const [crop, setCrop] = useState({ x: 0, y: 0 });
+  const [cropRef, setCropRef] = useState(null);
+  const [imageSrc, setImageSrc] = useState(null);
   const [phone, setPhone] = useState('(555) 123-4567');
   const [isSaving, setIsSaving] = useState(false);
   const [settingsMessage, setSettingsMessage] = useState('');
@@ -546,6 +551,75 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
     }
   };
 
+  const handleCropSave = async () => {
+    if (!cropRef || !imageSrc) return;
+    try {
+      setPhotoUploading(true);
+      setPhotoUploadError('');
+
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d');
+      const img = new Image();
+
+      img.onload = () => {
+        const aspect = 1;
+        const size = Math.min(img.width, img.height);
+        const sx = (img.width - size) / 2;
+        const sy = (img.height - size) / 2;
+        canvas.width = size;
+        canvas.height = size;
+        ctx.drawImage(img, sx, sy, size, size, 0, 0, size, size);
+
+        canvas.toBlob((blob) => {
+          if (!blob) {
+            setPhotoUploadError('Could not process the image.');
+            setPhotoUploading(false);
+            return;
+          }
+
+          const file = new File([blob], `profile_${user.id}_${Date.now()}.jpg`, { type: 'image/jpeg' });
+
+          const ext = 'jpg';
+          const path = `profile_${user.id}_${Date.now()}.${ext}`;
+          supabase.storage
+            .from(PROFILE_PHOTO_BUCKET)
+            .upload(path, file, { cacheControl: '3600', contentType: 'image/jpeg' })
+            .then(({ data, error: uploadError }) => {
+              if (uploadError) throw uploadError;
+              if (!data || !data.path) throw new Error('Upload did not return a path.');
+
+              return supabase.storage
+                .from(PROFILE_PHOTO_BUCKET)
+                .getPublicUrl(data.path)
+                .data.publicUrl;
+            })
+            .then((url) => {
+              if (!url) throw new Error('Upload did not return a URL.');
+
+              setPhotoObject(path);
+              setPhotoFile(null);
+              setImageSrc(null);
+              setShowCropModal(false);
+              setPhotoUploadError('');
+              setSavedMessage('Profile photo saved successfully!');
+              setTimeout(() => setSavedMessage(''), 2000);
+            })
+            .catch((err) => {
+              console.error('Photo upload error:', err);
+              setPhotoUploadError(err?.message || 'Could not upload the photo.');
+              setPhotoUploading(false);
+            });
+        }, 'image/jpeg', 0.9);
+      };
+
+      img.src = imageSrc;
+    } catch (err) {
+      console.error('Photo upload error:', err);
+      setPhotoUploadError(err?.message || 'Could not upload the photo.');
+      setPhotoUploading(false);
+    }
+  };
+
   const handleSaveProfile = async (e) => {
     e.preventDefault();
     if (bio.length > BIO_MAX_LENGTH) {
@@ -690,8 +764,9 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
           .filter(Boolean)
       )
     );
-    setNewShelfName('');
-    setNewShelfNameValidation('');
+    // NOTE: newShelfName and newShelfNameValidation belong to the New Shelf
+    // dialog, NOT the Add Books modal. Do NOT reset them here — that would
+    // wipe out any in-progress New Shelf input when the user opens Add Books.
     setShowAddBookModal(true);
   };
 
@@ -1208,7 +1283,15 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
               style={{ display: 'none' }}
               id="photo-input"
               onChange={(e) => {
-                setPhotoFile(e.target.files?.[0] || null);
+                const file = e.target.files?.[0];
+                if (file) {
+                  const reader = new FileReader();
+                  reader.onload = (event) => {
+                    setImageSrc(event.target.result);
+                    setShowCropModal(true);
+                  };
+                  reader.readAsDataURL(file);
+                }
                 setPhotoUploadError('');
               }}
             />
@@ -1224,7 +1307,61 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
             {photoUploadError && (
               <p className={styles.saveFeedback} style={{ textAlign: 'center' }}>{photoUploadError}</p>
             )}
-          </div>
+
+            {/* Crop Modal */}
+            {showCropModal && imageSrc && (
+              <div className={styles.cropOverlay} onClick={() => setShowCropModal(false)}>
+                <div
+                  className={styles.cropModal}
+                  onClick={(e) => e.stopPropagation()}
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label="Crop profile photo"
+                >
+                  <div className={styles.cropHeader}>
+                    <h2 className={styles.cropTitle}>Crop Photo</h2>
+                    <button
+                      type="button"
+                      className={styles.cropClose}
+                      onClick={() => setShowCropModal(false)}
+                      aria-label="Cancel crop"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                  <div className={styles.cropContainer}>
+                    <Cropper
+                      image={imageSrc}
+                      crop={crop}
+                      onCropChange={setCrop}
+                      onCropComplete={(c) => setCrop(c)}
+                      aspect={1}
+                      showGrid={false}
+                      zoomSpeed={0.3}
+                      cropSize={{ width: 240, height: 240 }}
+                    />
+                  </div>
+                  <div className={styles.cropActions}>
+                    <button
+                      type="button"
+                      className={styles.cropCancelBtn}
+                      onClick={() => setShowCropModal(false)}
+                      disabled={photoUploading}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.cropSaveBtn}
+                      onClick={handleCropSave}
+                      disabled={photoUploading || !imageSrc}
+                    >
+                      {photoUploading ? 'Uploading...' : 'Save Photo'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
           <form onSubmit={handleSaveProfile} className={styles.editForm}>
             <div className={styles.fieldGroup}>
               <label className={styles.fieldLabel}>NAME</label>
