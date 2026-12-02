@@ -1,5 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Lobster&display=swap');
-
 .profileContainer {
   width: 100%;
   max-width: 393px;
@@ -60,6 +58,28 @@
   justify-content: center;
   font-size: 38px;
   color: #5b3113;
+}
+
+.avatarImageWrap {
+  width: 90px;
+  height: 90px;
+  border-radius: 50%;
+  overflow: hidden;
+  position: relative;
+  background-color: #e8ecc8;
+  flex-shrink: 0;
+}
+
+.avatarImage {
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+  display: block;
+  background-color: #e8ecc8;
+  vertical-align: top;
 }
 
 .editBadge,
@@ -1050,6 +1070,14 @@
   background: #353d2e;
 }
 
+:global([data-theme="dark"]) .avatarImageWrap {
+  background: #353d2e;
+}
+
+:global([data-theme="dark"]) .avatarImage {
+  background: #353d2e;
+}
+
 :global([data-theme="dark"]) .toggleSwitch {
   accent-color: #a8b58b;
 }
@@ -1657,4 +1685,107 @@
 
 :global([data-theme="dark"]) .historySeeMore {
   color: #d9dfbd;
+}
+
+/* Shelf loading placeholders */
+.shelfLoadingList {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.shelfSkeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  animation: shelfLoadingPulse 1.5s ease-in-out infinite;
+}
+
+.skeletonTitle {
+  width: 130px;
+  height: 30px;
+  border-radius: 20px;
+  background: currentColor;
+  opacity: 0.12;
+}
+
+.skeletonShelf {
+  display: flex;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 18px;
+  background: rgba(128, 128, 128, 0.12);
+}
+
+.skeletonBook {
+  flex: 1;
+  min-width: 0;
+  max-width: 76px;
+  aspect-ratio: 2 / 3;
+  border-radius: 8px;
+  background: currentColor;
+  opacity: 0.12;
+}
+
+@keyframes shelfLoadingPulse {
+  0%, 100% { opacity: 0.65; }
+  50% { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shelfSkeleton {
+    animation: none;
+  }
+}
+
+/* Profile photo editing */
+.photoActions {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin: 12px 0 20px;
+}
+
+.photoActions button,
+.cancelProfileBtn {
+  background: transparent;
+  border: none;
+  color: var(--ll-color-5b3113, #5b3113);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  padding: 8px;
+}
+
+.photoActions button:hover,
+.cancelProfileBtn:hover {
+  text-decoration: underline;
+}
+
+.photoActions button:disabled,
+.cancelProfileBtn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.bioCounter {
+  display: block;
+  text-align: right;
+  font-size: 11px;
+  color: inherit;
+  opacity: 0.65;
+  margin-top: 4px;
+}
+
+.cancelProfileBtn {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+}
+
+:global(:root[data-theme="dark"]) .photoActions button,
+:global(:root[data-theme="dark"]) .cancelProfileBtn {
+  color: #e7d1bd;
 }

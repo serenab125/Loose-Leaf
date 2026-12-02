@@ -22,16 +22,19 @@ Deno.serve(async (req) => {
 
     if (typeof query !== "string" || !query.trim()) {
       return Response.json(
-        { error: "Enter a book title to search." },
+        { error: "Enter a book title or author to search." },
         { status: 400, headers: corsHeaders },
       );
     }
 
     const params = new URLSearchParams({
-      [searchType === "subject" ? "subject" : "title"]: query.trim(),
+      [searchType === "subject" ? "subject" : "q"]:
+        searchType === "subject"
+          ? query.trim()
+          : query.trim().replace(/\s+by\s+/i, " "),
       fields:
-        "key,title,author_name,cover_i,number_of_pages_median,first_sentence",
-      limit: "20",
+        "key,title,author_name,cover_i,number_of_pages_median",
+      limit: "40",
     });
 
     const response = await fetch(
@@ -54,7 +57,6 @@ Deno.serve(async (req) => {
       author_name?: string[];
       cover_i?: number;
       number_of_pages_median?: number;
-      first_sentence?: string[];
     }) => ({
       // Example: /works/OL123W becomes OL123W
       bookId: book.key?.split("/").pop() ?? null,
@@ -64,9 +66,7 @@ Deno.serve(async (req) => {
         ? `https://covers.openlibrary.org/b/id/${book.cover_i}-M.jpg?default=false`
         : null,
       pageCount: book.number_of_pages_median ?? null,
-      description: Array.isArray(book.first_sentence)
-        ? book.first_sentence.join(" ")
-        : null,
+      description: null,
     }));
 
     return Response.json(

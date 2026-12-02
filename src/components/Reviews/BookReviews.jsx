@@ -1,3 +1,4 @@
+import ExpandableReviewText from './ExpandableReviewText';
 
 import { useState } from 'react';
 import './BookReviews.css';
@@ -198,7 +199,7 @@ export default function BookReviews({
             </button>
           </div>
         ) : (
-          <p className="review-text">{review.text?.trim()}</p>
+          <ExpandableReviewText text={review.text} className="review-text" />
         )}
       </article>
     );

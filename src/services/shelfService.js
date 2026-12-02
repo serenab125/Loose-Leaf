@@ -432,7 +432,7 @@ export function sortShelves(shelves) {
 }
 
 /**
- * Fetch all books in a user's shelf, ordered by position.
+ * Fetch all books in a user's shelf, newest added first.
  * @param {string} userId - The authenticated user's Supabase ID
  * @param {string} shelfId - The shelf's unique ID
  * @param {object} options - Options
@@ -448,7 +448,8 @@ export async function fetchShelfBooks(userId, shelfId, { client } = {}) {
       .from('shelf_books')
       .select('id, shelf_id, book_id, title, author, cover_url, position, created_at, updated_at')
       .eq('shelf_id', shelfId)
-      .order('position', { ascending: true });
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false });
 
     if (error) throw error;
     return data || [];
