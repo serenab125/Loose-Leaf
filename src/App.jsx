@@ -82,27 +82,50 @@ function App() {
 
     if (!user?.id || initializing) return
 
-    async function loadTheme() {
-      const { data, error } = await supabase
-        .from('profiles')
-        .select('dark_mode')
-        .eq('id', user.id)
-        .maybeSingle()
+    async function loadUserPreferences() {
+      const [themeData, quizData] = await Promise.all([
+        supabase
+          .from('profiles')
+          .select('dark_mode')
+          .eq('id', user.id)
+          .maybeSingle(),
+        supabase
+          .from('profiles')
+          .select('reading_preferences')
+          .eq('id', user.id)
+          .maybeSingle(),
+      ])
 
       if (cancelled) return
 
-      if (error) {
-        console.error('Could not load theme preference:', error)
-        return
+      if (themeData.data?.dark_mode === true) {
+        setThemePreference({ userId: user.id, enabled: true })
       }
 
-      setThemePreference({
-        userId: user.id,
-        enabled: data?.dark_mode === true
-      })
+      const completedQuiz = Boolean(
+        quizData.data?.reading_preferences &&
+          Object.keys(quizData.data.reading_preferences).length > 0
+      )
+
+      const draft = await getIncompleteQuizProgress(user.id, { client: supabase })
+
+      if (cancelled) return
+
+      setSavedQuizProgress(
+        draft
+          ? { step: draft.current_step === 2 ? 2 : 1, answers: draft.answers || {} }
+          : { step: 0, answers: quizData.data?.reading_preferences || {} }
+      )
+
+      setView(
+        draft || completedQuiz || readSkippedQuiz(user.id)
+          ? 'home'
+          : 'quiz'
+      )
+      setQuizReady(true)
     }
 
-    loadTheme()
+    loadUserPreferences()
 
     return () => { cancelled = true }
   }, [user?.id, initializing])
@@ -224,7 +247,6 @@ function App() {
       cancelled = true
     }
   }, [user?.id, initializing])
-
   const handleLogout = async () => {
     await logout()
     sessionStorage.removeItem(bookStorageKey(user.id))
