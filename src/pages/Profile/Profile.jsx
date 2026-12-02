@@ -1296,13 +1296,6 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
           </div>
 
           <div className={styles.settingsGroup}>
-            <p className={styles.sectionHeader}>GOODREADS DATA</p>
-            <button type="button" className={styles.settingItem}>
-              <span>Import Goodreads Library</span> <span>›</span>
-            </button>
-          </div>
-
-          <div className={styles.settingsGroup}>
             <p className={styles.sectionHeader}>APPEARANCE</p>
             <div className={styles.settingToggleItem}>
               <span>Dark Mode</span>
@@ -1346,14 +1339,7 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
             </div>
           </div>
 
-          <div className={styles.settingsGroup}>
-            <p className={styles.sectionHeader}>SUPPORT</p>
-            <button type="button" className={styles.settingItem}>
-              <span>Help Center &amp; Contact</span> <span>›</span>
-            </button>
-          </div>
-
-            {settingsMessage && <p className={styles.saveFeedback}>{settingsMessage}</p>}
+                      {settingsMessage && <p className={styles.saveFeedback}>{settingsMessage}</p>}
 
           <button type="button" className={styles.signOutBtn} onClick={logout}>
             Sign Out
