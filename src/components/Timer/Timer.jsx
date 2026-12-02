@@ -5,6 +5,7 @@ import TimerPlant from './TimerPlant';
 import AppDialog from '../Dialog/AppDialog';
 import ReadingHistory from './ReadingHistory';
 import { saveReadingSession } from '../../services/readingHistoryService';
+import { supabase } from '../../supabaseClient';
 
 
 
@@ -85,14 +86,67 @@ export default function ReadingTimer({ user }) {
     }
   }
 
-  const [secondsRemaining, setSecondsRemaining] = useState(30 * 60);
+  const [secondsRemaining, setSecondsRemaining] = useState(0);
   const [hours, setHours] = useState(0);
-const [minutes, setMinutes] = useState(30);
-const [seconds, setSeconds] = useState(0);
+  const [seconds, setSeconds] = useState(0);
+  const [defaultReadingTime, setDefaultReadingTime] = useState(30);
+  const [minutes, setMinutes] = useState(defaultReadingTime);
 
-const selectedDuration = hours * 3600 + minutes * 60 + seconds;
+  useEffect(() => {
+    if (!user?.id) return;
+    let cancelled = false;
+
+    supabase
+      .from('profiles')
+      .select('default_reading_time')
+      .eq('id', user.id)
+      .single()
+      .then(({ data, error }) => {
+        if (!cancelled && data?.default_reading_time) {
+          const val = Number(data.default_reading_time);
+          if (val >= 1 && val <= 1440) {
+            setDefaultReadingTime(val);
+            setMinutes(val);
+          }
+        }
+      })
+      .catch(() => {
+        // Fall back to the default 30 minutes if the fetch fails.
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id]);
   const [status, setStatus] = useState('ready');
   const [endDialog, setEndDialog] = useState(null);
+
+  // Total duration of the current session in seconds.
+  const selectedDuration = hours * 3600 + minutes * 60 + seconds;
+
+  // Sync secondsRemaining when the configured reading time changes, so the
+  // display always reflects the current session duration while the timer is
+  // idle (not running/paused). While a session is active, minutes/seconds
+  // are already wired through their individual onChange handlers.
+  useEffect(() => {
+    if (status === 'ready') {
+      setSecondsRemaining(hours * 3600 + minutes * 60 + seconds);
+    }
+  }, [minutes, hours, seconds, status]);
+
+  // Progress through the current session (0–1), used to drive the plant stage.
+  const progress =
+    selectedDuration > 0
+      ? Math.max(0, Math.min(1, 1 - secondsRemaining / selectedDuration))
+      : 0;
+
+  // Plant stage based on the current progress.
+  const plantStage =
+    status === 'completed' ? 3 :
+    status === 'ready' ? 0 :
+    progress >= 0.75 ? 3 :
+    progress >= 0.5 ? 2 :
+    progress >= 0.25 ? 1 : 0;
 
   function requestEndSession() {
     setEndDialog(status);
@@ -120,19 +174,6 @@ const selectedDuration = hours * 3600 + minutes * 60 + seconds;
     setStatus('ready');
     setSecondsRemaining(selectedDuration);
   }
-
-
-  const progress =
-  selectedDuration > 0
-    ? Math.max(0, Math.min(1, 1 - secondsRemaining / selectedDuration))
-    : 0;
-
-const plantStage =
-  status === 'completed' ? 3 :
-  status === 'ready' ? 0 :
-  progress >= 0.75 ? 3 :
-  progress >= 0.5 ? 2 :
-  progress >= 0.25 ? 1 : 0;
 
   useEffect(() => {
     if (status !== 'running') return;
