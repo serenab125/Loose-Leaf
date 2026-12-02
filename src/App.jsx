@@ -10,6 +10,7 @@ import Search from './pages/Search/Search'
 import { Home } from './home/Home'
 import { Profile } from './pages/Profile/Profile'
 import BookDetail from './pages/BookDetail/BookDetail'
+import UserProfile from './pages/UserProfile/UserProfile'
 import ReviewsPreview from './components/Reviews/ReviewsPreview'
 import ReadingTimer from './components/Timer/Timer'
 import { supabase } from './supabaseClient'
@@ -28,6 +29,13 @@ function getViewFromUrl() {
   return Object.entries(PAGE_ROUTES).find(
     ([, route]) => route === path
   )?.[0] || 'home'
+}
+
+function readPublicProfileId() {
+  const match = window.location.pathname.match(
+    /^\/reader\/([0-9a-f-]{36})$/i
+  )
+  return match?.[1] || null
 }
 
 function getBookId(book) {
@@ -63,6 +71,7 @@ function App() {
   const { user, logout, initializing } = useAuth()
 
   const [currentBook, setCurrentBook] = useState(null)
+  const [publicProfileId, setPublicProfileId] = useState(null)
   const [isRetakingQuiz, setIsRetakingQuiz] = useState(false)
   const [savedQuizProgress, setSavedQuizProgress] = useState(null)
 
@@ -82,50 +91,27 @@ function App() {
 
     if (!user?.id || initializing) return
 
-    async function loadUserPreferences() {
-      const [themeData, quizData] = await Promise.all([
-        supabase
-          .from('profiles')
-          .select('dark_mode')
-          .eq('id', user.id)
-          .maybeSingle(),
-        supabase
-          .from('profiles')
-          .select('reading_preferences')
-          .eq('id', user.id)
-          .maybeSingle(),
-      ])
+    async function loadTheme() {
+      const { data, error } = await supabase
+        .from('profiles')
+        .select('dark_mode')
+        .eq('id', user.id)
+        .maybeSingle()
 
       if (cancelled) return
 
-      if (themeData.data?.dark_mode === true) {
-        setThemePreference({ userId: user.id, enabled: true })
+      if (error) {
+        console.error('Could not load theme preference:', error)
+        return
       }
 
-      const completedQuiz = Boolean(
-        quizData.data?.reading_preferences &&
-          Object.keys(quizData.data.reading_preferences).length > 0
-      )
-
-      const draft = await getIncompleteQuizProgress(user.id, { client: supabase })
-
-      if (cancelled) return
-
-      setSavedQuizProgress(
-        draft
-          ? { step: draft.current_step === 2 ? 2 : 1, answers: draft.answers || {} }
-          : { step: 0, answers: quizData.data?.reading_preferences || {} }
-      )
-
-      setView(
-        draft || completedQuiz || readSkippedQuiz(user.id)
-          ? 'home'
-          : 'quiz'
-      )
-      setQuizReady(true)
+      setThemePreference({
+        userId: user.id,
+        enabled: data?.dark_mode === true
+      })
     }
 
-    loadUserPreferences()
+    loadTheme()
 
     return () => { cancelled = true }
   }, [user?.id, initializing])
@@ -166,11 +152,28 @@ function App() {
   const [quizReady, setQuizReady] = useState(false)
   const [gateUserId, setGateUserId] = useState(null)
 
+  // Start at the top whenever the active screen changes.
+  const activeScreenKey = publicProfileId
+    ? `reader:${publicProfileId}`
+    : currentBook
+      ? `book:${getBookId(currentBook)}`
+      : view;
+
+  useEffect(() => {
+    window.scrollTo({
+      top: 0,
+      left: 0,
+      behavior: 'instant',
+    });
+  }, [activeScreenKey]);
+
+
   // Re-run the quiz-history check whenever the signed-in user changes.
   // This is the React-endorsed "adjust state during render" pattern; doing it
   // in the effect body would be a synchronous setState on every mount.
   if (user?.id !== gateUserId) {
     setGateUserId(user?.id)
+    setPublicProfileId(null)
     setQuizReady(false)
     setSavedQuizProgress(null)
     setIsRetakingQuiz(false)
@@ -184,10 +187,12 @@ function App() {
     function restoreNavigation() {
       const book = readSavedBook(user.id)
       const nextView = getViewFromUrl()
+      const profileId = readPublicProfileId()
+      setPublicProfileId(profileId)
       setCurrentBook(book)
       setView(nextView)
 
-      if (!book && nextView !== 'reset') {
+      if (!book && !profileId && nextView !== 'reset') {
         window.history.replaceState(
           {}, '', PAGE_ROUTES[nextView] || '/home'
         )
@@ -247,8 +252,10 @@ function App() {
       cancelled = true
     }
   }, [user?.id, initializing])
+
   const handleLogout = async () => {
     await logout()
+    setPublicProfileId(null)
     sessionStorage.removeItem(bookStorageKey(user.id))
     setCurrentBook(null)
     window.history.replaceState({}, '', '/')
@@ -256,6 +263,7 @@ function App() {
   }
 
   const goTo = (nextView) => {
+    setPublicProfileId(null)
     setCurrentBook(null)
     setView(nextView)
     const route = PAGE_ROUTES[nextView]
@@ -281,9 +289,36 @@ function App() {
 
     const route = `/book/${encodeURIComponent(id)}`
     if (window.location.pathname !== route) {
-      window.history.pushState({}, '', route)
+      window.history.pushState(
+        { looseleafBack: true, userId: user.id }, '', route
+      )
     }
+    setPublicProfileId(null)
     setCurrentBook(book)
+  }
+
+  const openPublicProfile = (profileId) => {
+    if (!profileId || !user?.id) return
+
+    const route = `/reader/${encodeURIComponent(profileId)}`
+    if (window.location.pathname !== route) {
+      window.history.pushState(
+        { looseleafBack: true, userId: user.id }, '', route
+      )
+    }
+
+    setCurrentBook(null)
+    setPublicProfileId(profileId)
+  }
+
+  const navigateBack = () => {
+    const state = window.history.state
+
+    if (state?.looseleafBack && state.userId === user?.id) {
+      window.history.back()
+    } else {
+      goTo(view === 'reset' ? 'home' : view)
+    }
   }
 
   useEffect(() => {
@@ -291,6 +326,7 @@ function App() {
 
     const handlePopState = () => {
       const book = readSavedBook(user.id)
+      setPublicProfileId(readPublicProfileId())
       setCurrentBook(book)
       setView(getViewFromUrl())
 
@@ -338,13 +374,28 @@ function App() {
     )
   }
 
+  if (publicProfileId && view !== 'quiz') {
+    return (
+      <main>
+        <UserProfile
+          key={publicProfileId}
+          userId={publicProfileId}
+          onBack={navigateBack}
+          onSelectBook={openBook}
+        />
+      </main>
+    )
+  }
+
   if (currentBook) {
     return (
       <main>
         <BookDetail
+          key={getBookId(currentBook)}
+          onViewProfile={openPublicProfile}
           book={currentBook}
           user={user}
-          onBack={() => goTo(view === 'reset' ? 'home' : view)}
+          onBack={navigateBack}
           onUpdateStatus={(book, status) => {
             console.log(`Updated ${book?.title} to status: ${status}`)
           }}

@@ -269,3 +269,56 @@
   background: #453a31;
   color: #e7d1bd;
 }
+
+/* Read-only profile matching the personal profile */
+.public-reader-profile {
+  min-height: 100dvh;
+  box-sizing: border-box;
+}
+
+.public-reader-header {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.public-reader-back {
+  align-self: flex-start;
+  background: transparent;
+  border: none;
+  padding: 8px 0;
+  color: #5b3113;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.public-reader-empty,
+.public-shelf-description {
+  color: #8c7365;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.public-reader-empty {
+  text-align: center;
+}
+
+.public-reader-profile h1,
+.public-reader-profile h2 {
+  color: #5b3113;
+}
+
+:root[data-theme="dark"] .public-reader-profile h1,
+:root[data-theme="dark"] .public-reader-profile h2,
+:root[data-theme="dark"] .public-reader-back {
+  color: #f5e9dc;
+}
+
+:root[data-theme="dark"] .public-reader-empty,
+:root[data-theme="dark"] .public-shelf-description {
+  color: #bca99a;
+}

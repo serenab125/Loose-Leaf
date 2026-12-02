@@ -336,72 +336,108 @@ function getDescriptionText(description) {
   return cleanBookOverview(description);
 }
 
+const bookOverviewCache = new Map();
+
 async function fetchWorkDescription(workId) {
+  const id = workId.toUpperCase();
+
+  if (bookOverviewCache.has(id)) {
+    return bookOverviewCache.get(id);
+  }
+
   const response = await fetch(
-    `https://openlibrary.org/works/${encodeURIComponent(workId)}.json`
+    `https://openlibrary.org/works/${encodeURIComponent(id)}.json`,
+    { signal: AbortSignal.timeout(10000) }
   );
 
   if (!response.ok) return "";
 
   const work = await response.json();
-  return getDescriptionText(work.description);
+  const description = getDescriptionText(work.description);
+
+  if (description) {
+    bookOverviewCache.set(id, description);
+  }
+
+  return description;
 }
 
 export async function fetchBookOverview(book) {
-  const suppliedDescription = getDescriptionText(book?.description);
-  if (suppliedDescription) return suppliedDescription;
-
   const rawBookId = String(
-    book?.bookId || book?.id || book?.open_library_id || ""
+    book?.bookId || book?.book_id ||
+    book?.open_library_id || book?.id || ""
   ).trim();
+
   const workId = rawBookId.match(/(?:\/works\/)?(OL\d+W)$/i)?.[1];
 
-  if (workId) {
-    try {
-      const description = await fetchWorkDescription(workId);
-      if (description) return description;
-    } catch (error) {
-      console.warn("Could not load the Open Library book overview:", error);
-    }
-  }
-
-  if (!book?.title) return "";
-
   try {
+    // Always prioritize the actual Open Library work description.
+    if (workId) {
+      return await fetchWorkDescription(workId);
+    }
+
+    // Resolve edition IDs to their parent work.
+    const editionId = rawBookId.match(/(?:\/books\/)?(OL\d+M)$/i)?.[1];
+
+    if (editionId) {
+      const response = await fetch(
+        `https://openlibrary.org/books/${encodeURIComponent(editionId)}.json`,
+        { signal: AbortSignal.timeout(10000) }
+      );
+
+      if (response.ok) {
+        const edition = await response.json();
+        const parentId = edition.works?.[0]?.key?.split("/").pop();
+
+        if (parentId && /^OL\d+W$/i.test(parentId)) {
+          const description = await fetchWorkDescription(parentId);
+          if (description) return description;
+        }
+
+        return getDescriptionText(edition.description);
+      }
+    }
+
+    if (!book?.title) return "";
+
     const params = new URLSearchParams({
       title: book.title,
-      fields: "key,title,author_name,first_sentence",
+      fields: "key,title,author_name",
       limit: "10",
     });
+
     if (book.author) params.set("author", book.author);
 
     const response = await fetch(
-      `https://openlibrary.org/search.json?${params.toString()}`
+      `https://openlibrary.org/search.json?${params}`,
+      { signal: AbortSignal.timeout(10000) }
     );
+
     if (!response.ok) return "";
 
     const result = await response.json();
+
     const normalize = (value) =>
       String(value ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
-    const normalizedTitle = normalize(book.title);
+
     const matchingWork = (result.docs ?? []).find(
-      (candidate) => normalize(candidate.title) === normalizedTitle
+      (candidate) =>
+        normalize(candidate.title) === normalize(book.title) &&
+        (!book.author ||
+          (candidate.author_name ?? []).some(
+            (author) => normalize(author) === normalize(book.author)
+          ) ||
+          normalize((candidate.author_name ?? []).join(", ")) ===
+            normalize(book.author))
     );
 
-    const firstSentence = matchingWork?.first_sentence;
-    const searchDescription = Array.isArray(firstSentence)
-      ? firstSentence[0]
-      : firstSentence;
-    if (typeof searchDescription === "string" && searchDescription.trim()) {
-      return getDescriptionText(searchDescription);
-    }
-
     const matchedWorkId = matchingWork?.key?.split("/").pop();
+
     if (matchedWorkId && /^OL\d+W$/i.test(matchedWorkId)) {
       return await fetchWorkDescription(matchedWorkId);
     }
   } catch (error) {
-    console.warn("Could not search Open Library for a book overview:", error);
+    console.warn("Could not load the Open Library overview:", error);
   }
 
   return "";

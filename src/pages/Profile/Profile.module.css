@@ -1737,3 +1737,55 @@
     animation: none;
   }
 }
+
+/* Profile photo editing */
+.photoActions {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin: 12px 0 20px;
+}
+
+.photoActions button,
+.cancelProfileBtn {
+  background: transparent;
+  border: none;
+  color: var(--ll-color-5b3113, #5b3113);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  padding: 8px;
+}
+
+.photoActions button:hover,
+.cancelProfileBtn:hover {
+  text-decoration: underline;
+}
+
+.photoActions button:disabled,
+.cancelProfileBtn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.bioCounter {
+  display: block;
+  text-align: right;
+  font-size: 11px;
+  color: inherit;
+  opacity: 0.65;
+  margin-top: 4px;
+}
+
+.cancelProfileBtn {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+}
+
+:global(:root[data-theme="dark"]) .photoActions button,
+:global(:root[data-theme="dark"]) .cancelProfileBtn {
+  color: #e7d1bd;
+}

@@ -904,3 +904,26 @@
   color: #e8ecd8;
   border-color: #596347;
 }
+/* Expandable book overview */
+.book-overview-text {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.book-overview-toggle {
+  display: inline-block;
+  background: transparent;
+  border: none;
+  padding: 4px 0;
+  margin-top: 4px;
+  color: #5b3113;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+:root[data-theme="dark"] .book-overview-toggle {
+  color: #f5e9dc;
+}

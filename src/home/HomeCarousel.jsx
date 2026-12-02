@@ -1,9 +1,8 @@
 
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import RetakeQuizCard from './RetakeQuizCard'
 import CurrentRead from './CurrentRead'
 import TopRecommendationCard from './TopRecommendationCard'
-import { fetchPersonalizedRecommendations } from '../services/bookService'
 import './home.css'
 
 function HomeCarousel({
@@ -11,49 +10,17 @@ function HomeCarousel({
   onRetakeQuiz,
   onNavigateToSearch,
   onNavigateToTimer,
-  onSelectBook
+  onSelectBook,
+  recommendedBook,
+  recommendationLoading
 }) {
   const [activeSlide, setActiveSlide] = useState(0)
-  const [recommendedBook, setRecommendedBook] = useState(null)
-  const [recommendationLoading, setRecommendationLoading] = useState(true)
 
   // Track touch and mouse dragging
   const dragStartX = useRef(null)
   const dragStartY = useRef(null)
   const isDragging = useRef(false)
   const preventClick = useRef(false)
-
-  useEffect(() => {
-    let cancelled = false
-
-    async function loadRecommendation() {
-      setRecommendationLoading(true)
-
-      try {
-        const result = await fetchPersonalizedRecommendations(user?.id)
-
-        if (!cancelled) {
-          setRecommendedBook(result.books?.[0] ?? null)
-        }
-      } catch (error) {
-        console.error('Unable to load recommendation:', error)
-
-        if (!cancelled) {
-          setRecommendedBook(null)
-        }
-      } finally {
-        if (!cancelled) {
-          setRecommendationLoading(false)
-        }
-      }
-    }
-
-    loadRecommendation()
-
-    return () => {
-      cancelled = true
-    }
-  }, [user?.id])
 
   // Loop continuously through all three slides
   const nextSlide = () => {
@@ -124,7 +91,7 @@ function HomeCarousel({
       onNavigateToTimer={onNavigateToTimer}
     />,
 
-    recommendationLoading ? (
+    recommendationLoading && !recommendedBook ? (
       <p key="recommendation-loading" role="status">
         Finding your next favorite book...
       </p>

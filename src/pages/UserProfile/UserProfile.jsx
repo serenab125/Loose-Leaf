@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../../supabaseClient';
 import { fetchUserShelvesWithBooks } from '../../services/shelfService';
 import './UserProfile.css';
+import styles from '../Profile/Profile.module.css';
 
 const PROFILE_PHOTO_BUCKET = 'profile_images';
 
@@ -11,38 +12,60 @@ const publicPhotoUrl = (photoObject) => {
     .data.publicUrl || '';
 };
 
-function BookTiles({ books, emptyMessage }) {
-  if (!books.length) {
-    return <p className="public-profile-empty-books">{emptyMessage}</p>;
-  }
+function ShelfPreview({ shelf, onSelectBook }) {
+  const books = shelf.books || [];
+  const isFavorite = /favorite/i.test(shelf.name || '');
+
+  if (!books.length) return null;
 
   return (
-    <div className="public-profile-books">
-      {books.map((book, index) => (
-        <article
-          className="public-profile-book"
-          key={book.id || `${book.book_id || book.open_library_id || book.title}-${index}`}
-        >
-          {book.cover_url || book.coverUrl ? (
-            <img
-              src={book.cover_url || book.coverUrl}
-              alt={`Cover of ${book.title || 'book'}`}
-              loading="lazy"
-            />
-          ) : (
-            <div className="public-profile-book-cover" aria-hidden="true">
-              {book.title?.charAt(0) || '📖'}
-            </div>
-          )}
-          <strong>{book.title || 'Untitled book'}</strong>
-          {book.author && <small>{book.author}</small>}
-        </article>
-      ))}
-    </div>
+    <section className={styles.shelfPreview}>
+      <div className={styles.previewHeader}>
+        <span className={styles.previewName}>
+          {shelf.name || 'Untitled Shelf'}
+        </span>
+        <span className={styles.previewFlower}>❀</span>
+        <span className={styles.previewCount}>
+          {books.length} {books.length === 1 ? 'book' : 'books'}
+        </span>
+      </div>
+
+      <div className={`${styles.previewBooks} ${
+        isFavorite ? styles.favoritesBg : styles.currentReadsBg
+      }`}>
+        {books.map((book, index) => (
+          <button
+            type="button"
+            key={book.id || book.book_id || index}
+            className={styles.previewBook}
+            title={book.title}
+            aria-label={`Open ${book.title}`}
+            onClick={() => onSelectBook?.({
+              ...book,
+              bookId: book.book_id || book.bookId || book.id,
+              id: book.book_id || book.bookId || book.id,
+              coverUrl: book.cover_url || book.coverUrl || book.cover,
+            })}
+          >
+            <span>{book.title}</span>
+            {(book.cover_url || book.coverUrl || book.cover) && (
+              <img
+                src={book.cover_url || book.coverUrl || book.cover}
+                alt={book.title}
+                loading="lazy"
+                onError={e => {
+                  e.currentTarget.style.display = 'none';
+                }}
+              />
+            )}
+          </button>
+        ))}
+      </div>
+    </section>
   );
 }
 
-export default function UserProfile({ userId, onBack }) {
+export default function UserProfile({ userId, onBack, onSelectBook }) {
   const [profile, setProfile] = useState(null);
   const [shelves, setShelves] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -107,82 +130,87 @@ export default function UserProfile({ userId, onBack }) {
     () => displayName.split(/\s+/).slice(0, 2).map((part) => part[0] || '').join('').toUpperCase(),
     [displayName]
   );
-  const finishedShelf = shelves.find(
-    (shelf) => shelf.name?.trim().toLowerCase() === 'finished'
+  useEffect(() => {
+    if (!loading) {
+      document.querySelector('.public-reader-profile')
+        ?.scrollIntoView({ block: 'start' });
+    }
+  }, [userId, loading]);
+
+  const visibleShelves = shelves.filter(
+    shelf => shelf.books?.length > 0
   );
-  const finishedBooks = finishedShelf?.books || [];
 
   return (
-    <div className="public-profile-page">
-      <header className="public-profile-header">
-        <button type="button" className="public-profile-back" onClick={onBack}>
-          <span aria-hidden="true">←</span> Back to book
-        </button>
-      </header>
+    <div className={`${styles.profileContainer} public-reader-profile`}>
+      <div className={styles.mainView}>
+        <header className="public-reader-header">
+          <button
+            type="button"
+            className="public-reader-back"
+            onClick={onBack}
+          >
+            ← Back to book
+          </button>
+          <h1 className={styles.profileTitle}>Profile</h1>
+        </header>
 
-      {loading ? (
-        <p className="public-profile-message" role="status">Loading profile…</p>
-      ) : profileError ? (
-        <section className="public-profile-error" role="alert">
-          <p>{profileError}</p>
-          <button type="button" onClick={onBack}>Return to book</button>
-        </section>
-      ) : (
-        <>
-          <section className="public-profile-intro">
-            {photoUrl ? (
-              <img className="public-profile-avatar" src={photoUrl} alt={`${displayName}'s profile`} />
-            ) : (
-              <div className="public-profile-avatar public-profile-initials" aria-hidden="true">
-                {initials || 'R'}
+        {loading ? (
+          <p role="status">Loading profile…</p>
+        ) : profileError ? (
+          <p role="alert">{profileError}</p>
+        ) : (
+          <>
+            <div className={styles.userInfoCard}>
+              <div className={styles.avatarWrapper}>
+                {photoUrl ? (
+                  <div className={styles.avatarImageWrap}>
+                    <img
+                      src={photoUrl}
+                      alt={`${displayName}'s profile`}
+                      className={styles.avatarImage}
+                    />
+                  </div>
+                ) : (
+                  <div className={styles.avatarCircle}>
+                    {initials || 'R'}
+                  </div>
+                )}
               </div>
-            )}
-            <h1>{displayName}</h1>
-            <p>{profile?.bio?.trim() || 'No bio added yet.'}</p>
-          </section>
 
-          <section className="public-profile-section" aria-labelledby="public-reads-title">
-            <div className="public-profile-section-heading">
-              <h2 id="public-reads-title">Reads</h2>
-              <span>{finishedBooks.length}</span>
+              <h2 className={styles.userName}>
+                {displayName}
+              </h2>
+
+              {profile?.bio?.trim() && (
+                <p className={styles.userBio}>
+                  {profile.bio}
+                </p>
+              )}
             </div>
-            {shelvesError ? (
-              <p className="public-profile-message" role="alert">{shelvesError}</p>
-            ) : (
-              <div className="public-profile-shelf">
-                <BookTiles books={finishedBooks} emptyMessage="No finished reads yet." />
-              </div>
-            )}
-          </section>
 
-          <section className="public-profile-section" aria-labelledby="public-shelves-title">
-            <div className="public-profile-section-heading">
-              <h2 id="public-shelves-title">Shelves</h2>
-              <span>{shelves.length}</span>
-            </div>
-            {shelvesError ? (
-              <p className="public-profile-message" role="alert">{shelvesError}</p>
-            ) : shelves.length === 0 ? (
-              <p className="public-profile-empty">This reader has no shelves yet.</p>
-            ) : (
-              <div className="public-profile-shelf-list">
-                {shelves.map((shelf) => (
-                  <article className="public-profile-shelf" key={shelf.id}>
-                    <header>
-                      <div>
-                        <h3>{shelf.name}</h3>
-                        {shelf.description && <p>{shelf.description}</p>}
-                      </div>
-                      <span>{shelf.bookCount ?? shelf.books?.length ?? 0}</span>
-                    </header>
-                    <BookTiles books={shelf.books || []} emptyMessage="No books on this shelf yet." />
-                  </article>
-                ))}
-              </div>
-            )}
-          </section>
-        </>
-      )}
+            <section className={styles.shelfSection}>
+              {shelvesError ? (
+                <p role="alert">{shelvesError}</p>
+              ) : visibleShelves.length ? (
+                <div className={styles.shelvesList}>
+                  {visibleShelves.map(shelf => (
+                    <ShelfPreview
+                      key={shelf.id}
+                      shelf={shelf}
+                      onSelectBook={onSelectBook}
+                    />
+                  ))}
+                </div>
+              ) : (
+                <p className="public-reader-empty">
+                  No books shared yet.
+                </p>
+              )}
+            </section>
+          </>
+        )}
+      </div>
     </div>
   );
 }

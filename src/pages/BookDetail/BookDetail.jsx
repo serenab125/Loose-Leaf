@@ -36,7 +36,6 @@ import ReviewModal from '../../components/Reviews/ReviewModal';
 import ReviewForm from '../../reviews/ReviewForm';
 
 import CompatibilityLabel from '../../components/Reviews/CompatibilityLabel';
-import UserProfile from '../UserProfile/UserProfile';
 import './BookDetail.css';
 
 
@@ -79,13 +78,12 @@ const SHELF_NAME_SUGGESTIONS = [
 /** Rough rendered height of the status menu, used to decide if it fits below. */
 const STATUS_MENU_HEIGHT = 440;
 
-export default function BookDetail({ book, user, onBack, onUpdateStatus }) {
+export default function BookDetail({ book, user, onBack, onUpdateStatus, onViewProfile }) {
   const [showDropdown, setShowDropdown] = useState(false);
   const [menuAbove, setMenuAbove] = useState(false);
   const statusMenuRef = useRef(null);
   const [currentStatus, setCurrentStatus] = useState('Set Status');
   const [activeTab, setActiveTab] = useState('reviews');
-  const [viewingProfileUserId, setViewingProfileUserId] = useState(null);
 
   // Chapter Reaction Modal state (RR-06 + Edit/Delete)
   const [showReactionModal, setShowReactionModal] = useState(false);
@@ -113,10 +111,9 @@ export default function BookDetail({ book, user, onBack, onUpdateStatus }) {
   const [showReviewPrompt, setShowReviewPrompt] = useState(false);
 
   // Book Synopsis / Overview state
-  const [bookOverview, setBookOverview] = useState(() =>
-    cleanBookOverview(book?.description)
-  );
-  const [overviewLoading, setOverviewLoading] = useState(false);
+  const [bookOverview, setBookOverview] = useState('');
+  const [overviewLoading, setOverviewLoading] = useState(true);
+  const [overviewExpanded, setOverviewExpanded] = useState(false);
 
   // Saved reading status + shelf actions
   const [statusSaving, setStatusSaving] = useState(false);
@@ -150,9 +147,9 @@ export default function BookDetail({ book, user, onBack, onUpdateStatus }) {
     let cancelled = false;
 
     async function loadOverview() {
-      const existingDescription = cleanBookOverview(book?.description);
-      setBookOverview(existingDescription);
-      setOverviewLoading(!existingDescription);
+      setBookOverview('');
+      setOverviewLoading(true);
+      setOverviewExpanded(false);
 
       try {
         const overview = await fetchBookOverview(book);
@@ -917,14 +914,6 @@ export default function BookDetail({ book, user, onBack, onUpdateStatus }) {
     }
   };
 
-  if (viewingProfileUserId) {
-    return (
-      <UserProfile
-        userId={viewingProfileUserId}
-        onBack={() => setViewingProfileUserId(null)}
-      />
-    );
-  }
 
   return (
     <main
@@ -1056,9 +1045,23 @@ export default function BookDetail({ book, user, onBack, onUpdateStatus }) {
         <p className="book-overview-text">
           {overviewLoading
             ? 'Loading overview…'
-            : bookOverview ||
-              'No overview is currently available from Open Library.'}
+            : !bookOverview
+              ? 'No overview is currently available from Open Library.'
+              : overviewExpanded || bookOverview.length <= 350
+                ? bookOverview
+                : bookOverview.slice(0, 350).replace(/\\s+\\S*$/, '') + '…'}
         </p>
+
+        {!overviewLoading && bookOverview.length > 350 && (
+          <button
+            type="button"
+            className="book-overview-toggle"
+            aria-expanded={overviewExpanded}
+            onClick={() => setOverviewExpanded(previous => !previous)}
+          >
+            {overviewExpanded ? 'See Less' : 'See More'}
+          </button>
+        )}
       </section>
 
       {/* Community Reviews & Reactions Tabs */}
@@ -1172,7 +1175,7 @@ export default function BookDetail({ book, user, onBack, onUpdateStatus }) {
                   compatibilityScore: compatibilityScores[review.userId] ?? null,
                 }))}
                 currentUserId={user?.id}
-                onViewProfile={setViewingProfileUserId}
+                onViewProfile={onViewProfile}
                 onEdit={(review) => setEditingReview(review)}
                 onDelete={(review) => setDeletingReview(review)}
               />
@@ -1338,7 +1341,7 @@ export default function BookDetail({ book, user, onBack, onUpdateStatus }) {
                             type="button"
                             className="reviewer-avatar profile-link-avatar"
                             aria-label={`View ${react.reviewer}'s profile`}
-                            onClick={() => setViewingProfileUserId(react.userId)}
+                            onClick={() => onViewProfile(react.userId)}
                             disabled={!react.userId}
                           >
                             {react.profilePhotoUrl ? (
@@ -1352,7 +1355,7 @@ export default function BookDetail({ book, user, onBack, onUpdateStatus }) {
                             <button
                               type="button"
                               className="reviewer-name profile-link-name"
-                              onClick={() => setViewingProfileUserId(react.userId)}
+                              onClick={() => onViewProfile(react.userId)}
                               disabled={!react.userId}
                             >
                               {react.reviewer}

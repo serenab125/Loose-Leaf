@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
-import { fetchMultiPersonalizedRecommendations } from '../services/bookService';
-import { fetchDefaultRecommendationShelves } from '../services/defaultRecommendations';
+import { fetchSmartRecommendations } from '../services/recommendationService';
 import HomeCarousel from './HomeCarousel';
 import styles from './Home.module.css';
+
+const recommendationCache = new Map();
+
 
 export function Home({
   user,
@@ -12,7 +14,23 @@ export function Home({
   onNavigateToTimer,
   skippedQuiz = false,
 }) {
-  const [userShelves, setUserShelves] = useState([]);
+  const cacheKey = `${user?.id || 'guest'}:${skippedQuiz}`;
+
+  const [recommendationState, setRecommendationState] = useState({
+    key: cacheKey,
+    shelves: recommendationCache.get(cacheKey)?.shelves
+      || [],
+    loading: true,
+  });
+
+  const userShelves = recommendationState.key === cacheKey
+    ? recommendationState.shelves
+    : [];
+
+  const recommendationsLoading =
+    recommendationState.key !== cacheKey ||
+    recommendationState.loading;
+
   const [failedCovers, setFailedCovers] = useState(() => new Set());
 
   useEffect(() => {
@@ -20,31 +38,70 @@ export function Home({
 
     async function loadRecommendations() {
       if (!user?.id) {
-        setUserShelves([]);
+        setRecommendationState({
+          key: cacheKey,
+          shelves: [],
+          loading: false,
+        });
         return;
       }
 
-      const shelves = skippedQuiz
-        ? await fetchDefaultRecommendationShelves()
-        : await fetchMultiPersonalizedRecommendations(user.id);
+      const cached = recommendationCache.get(cacheKey);
 
-      if (!cancelled) {
-        // If a user hasn't skipped explicitly but has no personalized shelves yet,
-        // fall back to modern default shelves so the homepage is never empty.
-        if (!skippedQuiz && (!shelves || shelves.length === 0)) {
-          const fallbackShelves = await fetchDefaultRecommendationShelves();
-          if (!cancelled) setUserShelves(fallbackShelves);
-        } else {
-          setUserShelves(shelves);
+      setRecommendationState({
+        key: cacheKey,
+        shelves: cached?.shelves || [],
+        loading: true,
+      });
+
+      try {
+        const shelves = await fetchSmartRecommendations(
+          user.id,
+          (partialShelves) => {
+            if (cancelled) return;
+
+            setRecommendationState({
+              key: cacheKey,
+              shelves: partialShelves,
+              loading: true,
+            });
+          },
+          () => cancelled
+        );
+
+        if (cancelled) return;
+
+        if (shelves.length) {
+          recommendationCache.set(cacheKey, {
+            shelves,
+            timestamp: Date.now(),
+          });
+        }
+
+        setRecommendationState({
+          key: cacheKey,
+          shelves: shelves.length ? shelves : cached?.shelves || [],
+          loading: false,
+        });
+      } catch (error) {
+        console.warn('Recommendation loading failed:', error);
+
+        if (!cancelled) {
+          setRecommendationState({
+            key: cacheKey,
+            shelves: cached?.shelves || [],
+            loading: false,
+          });
         }
       }
     }
 
     loadRecommendations();
+
     return () => {
       cancelled = true;
     };
-  }, [user?.id, skippedQuiz]);
+  }, [user?.id, skippedQuiz, cacheKey]);
 
   const markCoverFailed = (key) => {
     setFailedCovers((prev) => {
@@ -71,6 +128,8 @@ export function Home({
         <section className={styles.bannerSection}>
           <HomeCarousel
             user={user}
+            recommendedBook={userShelves[0]?.books?.[0] || null}
+            recommendationLoading={recommendationsLoading}
             onRetakeQuiz={onRetakeQuiz}
             onNavigateToSearch={onNavigateToSearch}
             onNavigateToTimer={onNavigateToTimer}
@@ -78,7 +137,14 @@ export function Home({
           />
         </section>
 
-        <section className={styles.recommendationsSection}>
+        <section className={styles.recommendationsSection}
+          aria-busy={recommendationsLoading}>
+          {recommendationsLoading && (
+            <p className={styles.recommendationLoading}
+               role="status">
+              Finding books for you...
+            </p>
+          )}
           {userShelves.map((shelf, index) => (
             <div key={`${shelf.title}-${index}`} className={styles.categoryRow}>
               <h2 className={styles.categoryTitle}>{shelf.title}</h2>
