@@ -297,3 +297,10 @@
 .activeNavItem .navIcon {
   stroke: var(--ll-stroke-552a0e, #552a0e);
 }
+.recommendationLoading {
+  font-size: 12px;
+  text-align: center;
+  color: inherit;
+  opacity: 0.7;
+  padding: 8px 12px;
+}

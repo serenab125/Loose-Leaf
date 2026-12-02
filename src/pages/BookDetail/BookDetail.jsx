@@ -36,6 +36,7 @@ import ReviewModal from '../../components/Reviews/ReviewModal';
 import ReviewForm from '../../reviews/ReviewForm';
 
 import CompatibilityLabel from '../../components/Reviews/CompatibilityLabel';
+import BackNavigationButton from '../../components/Navigation/BackNavigationButton';
 import UserProfile from '../UserProfile/UserProfile';
 import './BookDetail.css';
 
@@ -58,7 +59,7 @@ async function loadCompatibilityScores(bookId, authorIds, currentUserId) {
 
       if (error) {
         console.warn('Compatibility unavailable:', error.message);
-        return [reviewerId, null];
+        return [reviewerId, undefined];
       }
 
       return [reviewerId, data];
@@ -79,13 +80,22 @@ const SHELF_NAME_SUGGESTIONS = [
 /** Rough rendered height of the status menu, used to decide if it fits below. */
 const STATUS_MENU_HEIGHT = 440;
 
-export default function BookDetail({ book, user, onBack, onUpdateStatus }) {
+export default function BookDetail({
+  book,
+  user,
+  onBack,
+  onUpdateStatus,
+  onReturnToOriginalBook,
+  navigationDepth = 1,
+  originLabel = 'original page',
+}) {
   const [showDropdown, setShowDropdown] = useState(false);
   const [menuAbove, setMenuAbove] = useState(false);
   const statusMenuRef = useRef(null);
   const [currentStatus, setCurrentStatus] = useState('Set Status');
   const [activeTab, setActiveTab] = useState('reviews');
   const [viewingProfileUserId, setViewingProfileUserId] = useState(null);
+  const [profileSelectedBook, setProfileSelectedBook] = useState(null);
 
   // Chapter Reaction Modal state (RR-06 + Edit/Delete)
   const [showReactionModal, setShowReactionModal] = useState(false);
@@ -137,13 +147,6 @@ export default function BookDetail({ book, user, onBack, onUpdateStatus }) {
     book?.bookId || book?.id || book?.open_library_id || book?.title || ''
   ).trim();
   const resolvedBookTitle = String(book?.title || 'Untitled Book').trim();
-
-  const amazonSearchUrl = book?.title
-    ? `https://www.amazon.com/s?${new URLSearchParams({
-        k: `${resolvedBookTitle} ${book?.author || ''}`.trim(),
-        i: 'stripbooks',
-      }).toString()}`
-    : '';
 
   // Fetch missing book overview/description automatically
   useEffect(() => {
@@ -346,52 +349,70 @@ export default function BookDetail({ book, user, onBack, onUpdateStatus }) {
     };
   }, [resolvedBookId, user?.id]);
 
-  const compatibilityAuthorIds = [
-    ...new Set([
-      ...reviewsList.map((review) => review.userId),
-      ...allBookReactions.map((reaction) => reaction.userId),
-    ]),
-  ]
-    .filter((id) => id && id !== user?.id)
-    .sort()
-    .join(',');
+const compatibilityAuthorIds = [
+  ...new Set([
+    ...reviewsList.map((review) => review.userId),
+    ...allBookReactions.map((reaction) => reaction.userId),
+  ]),
+]
+  .filter((id) => id && id !== user?.id)
+  .sort()
+  .join(',');
 
-  useEffect(() => {
-    let cancelled = false;
+const compatibilityContextKey = JSON.stringify([
+  resolvedBookId,
+  user?.id || '',
+]);
+const currentBookCompatibilityScores =
+  compatibilityScores[compatibilityContextKey] || {};
 
-    // Clear old scores when the book, user, or authors change.
-    setCompatibilityScores({});
 
-    if (!resolvedBookId || !user?.id || !compatibilityAuthorIds) {
-      return () => {
-        cancelled = true;
-      };
-    }
 
-    const authorIds = compatibilityAuthorIds.split(',');
+useEffect(() => {
+  let cancelled = false;
 
-    async function fetchScores() {
-      try {
-        const scores = await loadCompatibilityScores(
-          resolvedBookId,
-          authorIds,
-          user.id
-        );
-
-        if (!cancelled) {
-          setCompatibilityScores(Object.fromEntries(scores));
-        }
-      } catch (error) {
-        console.warn('Could not load compatibility scores:', error);
-      }
-    }
-
-    fetchScores();
-
+  if (!resolvedBookId || !user?.id || !compatibilityAuthorIds) {
     return () => {
       cancelled = true;
     };
-  }, [resolvedBookId, user?.id, compatibilityAuthorIds]);
+  }
+
+  const authorIds = compatibilityAuthorIds.split(',');
+  const contextKey = JSON.stringify([resolvedBookId, user.id]);
+
+  async function fetchScores() {
+    try {
+      const scores = await loadCompatibilityScores(
+        resolvedBookId,
+        authorIds,
+        user.id
+      );
+
+      if (!cancelled) {
+        const fetchedScores = Object.fromEntries(
+          [...scores].filter(([, score]) => score !== undefined)
+        );
+
+        setCompatibilityScores((previousScores) => ({
+          ...previousScores,
+          [contextKey]: {
+            ...(previousScores[contextKey] || {}),
+            ...fetchedScores,
+          },
+        }));
+      }
+    } catch (error) {
+      console.warn('Could not load compatibility scores:', error);
+    }
+  }
+
+  fetchScores();
+
+  return () => {
+    cancelled = true;
+  };
+}, [resolvedBookId, user?.id, compatibilityAuthorIds]);
+
 
   // Load the saved reading status and the user's shelves for this book.
   useEffect(() => {
@@ -525,6 +546,10 @@ export default function BookDetail({ book, user, onBack, onUpdateStatus }) {
     // Currently Reading / Finished / Did Not Finish
     setStatusSaving(true);
     try {
+      // Only one book can hold the "current read" slot. Hand it over first:
+      // the previous holder loses its status and leaves the Current Reads
+      // shelf, otherwise saving this book as currently reading violates the
+      // one_current_read_per_user unique index and the whole save fails.
       let evicted = [];
       if (option === 'Currently Reading' && user?.id) {
         evicted = await clearOtherCurrentReads(user.id, resolvedBookId);
@@ -558,6 +583,9 @@ export default function BookDetail({ book, user, onBack, onUpdateStatus }) {
         status: option,
       });
 
+      // A reading status also files the book on the matching default shelf
+      // and removes it from the other status shelves. Best-effort: the
+      // status itself is already saved if this fails.
       let shelfSuffix = '';
       try {
         const result = await syncBookToStatusShelf({
@@ -594,6 +622,8 @@ export default function BookDetail({ book, user, onBack, onUpdateStatus }) {
       setStatusMessage(`Saved — ${option}.${shelfSuffix}${evictedNote}`);
       setTimeout(() => setStatusMessage(''), 3000);
 
+      // Ask instead of forcing: marking a book Finished opens a prompt, and
+      // the review form only opens when the user chooses to write one.
       if (option === 'Finished') {
         setShowReviewPrompt(true);
       }
@@ -762,6 +792,7 @@ export default function BookDetail({ book, user, onBack, onUpdateStatus }) {
       return;
     }
 
+
     setStatusSaving(true);
     setStatusError('');
     try {
@@ -917,11 +948,49 @@ export default function BookDetail({ book, user, onBack, onUpdateStatus }) {
     }
   };
 
+  const handleReturnToOriginalBook = onReturnToOriginalBook || (() => {
+    setProfileSelectedBook(null);
+    setViewingProfileUserId(null);
+  });
+
+  const handleBackOne = onBack || handleReturnToOriginalBook;
+
+  if (profileSelectedBook) {
+    return (
+      <BookDetail
+        book={profileSelectedBook.book}
+        user={user}
+        onBack={() => setProfileSelectedBook(null)}
+        onUpdateStatus={onUpdateStatus}
+        onReturnToOriginalBook={handleReturnToOriginalBook}
+        navigationDepth={profileSelectedBook.navigationDepth}
+        originLabel={originLabel}
+      />
+    );
+  }
+
   if (viewingProfileUserId) {
     return (
       <UserProfile
         userId={viewingProfileUserId}
         onBack={() => setViewingProfileUserId(null)}
+        onReturnToOriginalBook={handleReturnToOriginalBook}
+        navigationDepth={navigationDepth + 1}
+        originLabel={originLabel}
+        onSelectBook={(selectedBook, selectedDepth) => {
+          if (!selectedBook) return;
+          const bookId = selectedBook.book_id || selectedBook.bookId ||
+            selectedBook.id || selectedBook.open_library_id;
+          setProfileSelectedBook({
+            book: {
+              ...selectedBook,
+              id: bookId,
+              bookId,
+              coverUrl: selectedBook.cover_url || selectedBook.coverUrl || selectedBook.cover,
+            },
+            navigationDepth: selectedDepth || navigationDepth + 2,
+          });
+        }}
       />
     );
   }
@@ -934,9 +1003,12 @@ export default function BookDetail({ book, user, onBack, onUpdateStatus }) {
     >
       {/* Top Header Navigation */}
       <header className="book-detail-header">
-        <button type="button" className="book-detail-back-btn" onClick={onBack}>
-          ← Back
-        </button>
+        <BackNavigationButton
+          depth={navigationDepth}
+          originLabel={originLabel}
+          onBackOne={handleBackOne}
+          onReturnToOrigin={handleReturnToOriginalBook}
+        />
       </header>
 
       {/* Hero / Book Information */}
@@ -958,30 +1030,16 @@ export default function BookDetail({ book, user, onBack, onUpdateStatus }) {
           {book?.author ? `by ${book.author}` : 'Author unknown'}
         </p>
 
-        {/* Status Dropdown & Buy on Amazon */}
+        {/* Status Dropdown */}
         <div className="status-dropdown-container" ref={statusMenuRef}>
-          <div className="book-detail-actions">
-            <button
-              type="button"
-              className="status-dropdown-btn"
-              onClick={toggleStatusDropdown}
-              disabled={statusSaving}
-            >
-              {statusSaving ? 'Saving…' : `${currentStatus} ▾`}
-            </button>
-
-            {amazonSearchUrl && (
-              <a
-                href={amazonSearchUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="amazon-buy-btn"
-                aria-label={`Buy ${resolvedBookTitle} on Amazon`}
-              >
-                Buy on Amazon ↗
-              </a>
-            )}
-          </div>
+          <button
+            type="button"
+            className="status-dropdown-btn"
+            onClick={toggleStatusDropdown}
+            disabled={statusSaving}
+          >
+            {statusSaving ? 'Saving…' : `${currentStatus} ▾`}
+          </button>
 
           {showDropdown && (
             <div className={`status-dropdown-menu ${menuAbove ? 'above' : ''}`}>
@@ -1169,7 +1227,8 @@ export default function BookDetail({ book, user, onBack, onUpdateStatus }) {
               <BookReviews
                 reviews={reviewsList.map((review) => ({
                   ...review,
-                  compatibilityScore: compatibilityScores[review.userId] ?? null,
+                  compatibilityScore:
+                    currentBookCompatibilityScores[review.userId] ?? null,
                 }))}
                 currentUserId={user?.id}
                 onViewProfile={setViewingProfileUserId}
@@ -1359,7 +1418,9 @@ export default function BookDetail({ book, user, onBack, onUpdateStatus }) {
                             </button>
 
                             {!isOwnReaction && (
-                              <CompatibilityLabel score={compatibilityScores[react.userId] ?? null}/>
+                              <CompatibilityLabel
+                                score={currentBookCompatibilityScores[react.userId] ?? null}
+                              />
                             )}
                           </div>
                         </div>
