@@ -81,6 +81,8 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
 
   // Shelf state
   const [shelves, setShelves] = useState([]);
+  const [shelvesLoading, setShelvesLoading] = useState(true);
+  const [shelvesError, setShelvesError] = useState('');
   const [editingShelfId, setEditingShelfId] = useState(null);
   const [newShelfName, setNewShelfName] = useState('');
   const [newShelfDescription, setNewShelfDescription] = useState('');
@@ -186,6 +188,8 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
 
 
     loadProfileData();
+    setShelvesLoading(true);
+    setShelvesError('');
     // Every account owns the three default shelves. Seed any that are missing
     // before reading the list, so they appear on the user's very first load.
     ensureDefaultShelves(user.id)
@@ -194,10 +198,11 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
         loadShelves().then((result) => {
           if (cancelled) return;
           if (result.error) {
-            setSavedMessage(result.error);
+            setShelvesError(result.error);
           } else {
             setShelves(result.shelves);
           }
+          setShelvesLoading(false);
         });
       });
 
@@ -953,7 +958,28 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
           </div>
 
           <section className={styles.shelfSection}>
-            {shelves.length === 0 ? (
+            {shelvesLoading ? (
+              <div className={styles.shelfLoadingList}
+                   role="status"
+                   aria-label="Loading your shelves">
+                {[0, 1, 2].map(row => (
+                  <div key={row} className={styles.shelfSkeleton}
+                       aria-hidden="true">
+                    <div className={styles.skeletonTitle} />
+                    <div className={styles.skeletonShelf}>
+                      {[0, 1, 2, 3].map(book => (
+                        <div key={book}
+                             className={styles.skeletonBook} />
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : shelvesError ? (
+              <p className={styles.shelfDescription} role="alert">
+                {shelvesError} Please refresh to try again.
+              </p>
+            ) : shelves.length === 0 ? (
               <div className={styles.emptyShelves}>
                 <p className={styles.emptyText}>You don't have any shelves yet.</p>
                 <button
@@ -1368,7 +1394,28 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
           </button>
           <h2 className={styles.shelvesPageTitle}>Your Shelves</h2>
 
-          {shelves.length === 0 ? (
+          {shelvesLoading ? (
+              <div className={styles.shelfLoadingList}
+                   role="status"
+                   aria-label="Loading your shelves">
+                {[0, 1, 2].map(row => (
+                  <div key={row} className={styles.shelfSkeleton}
+                       aria-hidden="true">
+                    <div className={styles.skeletonTitle} />
+                    <div className={styles.skeletonShelf}>
+                      {[0, 1, 2, 3].map(book => (
+                        <div key={book}
+                             className={styles.skeletonBook} />
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : shelvesError ? (
+              <p className={styles.shelfDescription} role="alert">
+                {shelvesError} Please refresh to try again.
+              </p>
+            ) : shelves.length === 0 ? (
             <div className={styles.emptyShelves}>
               <p className={styles.emptyText}>You don't have any shelves yet.</p>
               <button type="button" className={styles.newShelfBtn} onClick={openNewShelfModal}>

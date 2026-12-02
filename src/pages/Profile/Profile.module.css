@@ -1658,3 +1658,54 @@
 :global([data-theme="dark"]) .historySeeMore {
   color: #d9dfbd;
 }
+
+/* Shelf loading placeholders */
+.shelfLoadingList {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.shelfSkeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  animation: shelfLoadingPulse 1.5s ease-in-out infinite;
+}
+
+.skeletonTitle {
+  width: 130px;
+  height: 30px;
+  border-radius: 20px;
+  background: currentColor;
+  opacity: 0.12;
+}
+
+.skeletonShelf {
+  display: flex;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 18px;
+  background: rgba(128, 128, 128, 0.12);
+}
+
+.skeletonBook {
+  flex: 1;
+  min-width: 0;
+  max-width: 76px;
+  aspect-ratio: 2 / 3;
+  border-radius: 8px;
+  background: currentColor;
+  opacity: 0.12;
+}
+
+@keyframes shelfLoadingPulse {
+  0%, 100% { opacity: 0.65; }
+  50% { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shelfSkeleton {
+    animation: none;
+  }
+}
