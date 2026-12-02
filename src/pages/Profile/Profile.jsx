@@ -1,10 +1,6 @@
-import ExpandableReviewText from '../../components/Reviews/ExpandableReviewText';
-import { fetchMyBookPageReactions } from '../../services/pageReactionService';
 import { useState, useRef, useEffect, useCallback } from 'react';
 import styles from './Profile.module.css';
 import AppDialog from '../../components/Dialog/AppDialog';
-import Cropper from 'react-easy-crop';
-import 'react-easy-crop/react-easy-crop.css';
 import { supabase } from '../../supabaseClient';
 import {
   fetchUserShelvesWithBooks,
@@ -29,31 +25,6 @@ const photoUrlFor = (path) =>
     ? supabase.storage.from(PROFILE_PHOTO_BUCKET).getPublicUrl(path).data.publicUrl || ''
     : '';
 
-/**
- * Crop an image using the pixel area chosen in the Cropper component and
- * return a JPEG Blob. Unlike the previous version, this respects the user's
- * crop position and zoom rather than center-cropping the original.
- */
-const getCroppedBlob = (imageSrc, croppedAreaPixels) =>
-  new Promise((resolve, reject) => {
-    const img = new Image();
-    img.onload = () => {
-      const canvas = document.createElement('canvas');
-      const ctx = canvas.getContext('2d');
-      const { width, height, x, y } = croppedAreaPixels;
-      canvas.width = width;
-      canvas.height = height;
-      ctx.drawImage(img, x, y, width, height, 0, 0, width, height);
-      canvas.toBlob(
-        (blob) => (blob ? resolve(blob) : reject(new Error('Could not process the image.'))),
-        'image/jpeg',
-        0.9
-      );
-    };
-    img.onerror = () => reject(new Error('Could not load the image.'));
-    img.src = imageSrc;
-  });
-
 const SHELF_NAME_SUGGESTIONS = [
   'Comfort Reads',
   'Owned',
@@ -65,16 +36,12 @@ const SHELF_NAME_SUGGESTIONS = [
 export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
   const [view, setView] = useState('main');
   const [appDialog, setAppDialog] = useState(null);
-  // Shelf whose full page is open (view === 'shelfDetail').
   const [activeShelfId, setActiveShelfId] = useState(null);
   const shelfTopRef = useRef(null);
 
   useEffect(() => {
     if (shelfTopRef.current) {
-      shelfTopRef.current.scrollIntoView({
-        behavior: 'instant',
-        block: 'start'
-      });
+      shelfTopRef.current.scrollIntoView({ behavior: 'instant', block: 'start' });
     }
   }, [activeShelfId, view]);
 
@@ -84,51 +51,28 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
   const [renameError, setRenameError] = useState('');
   const [renameSaving, setRenameSaving] = useState(false);
 
-  // Where "back" from the shelf page should return to.
   const [shelfDetailFrom, setShelfDetailFrom] = useState('main');
-  // Initialize from the auth user; the effect below only patches in the
-  // profile row when it arrives from Supabase (setState in an async callback).
   const [fullName, setFullName] = useState(
     () => user?.user_metadata?.full_name || 'Jane Reader'
   );
-  const [bio, setBio] = useState('');
+  const [bio, setBio] = useState(
+    'Book lover, tea enthusiast, and collector of dog-eared paperbacks. Always chasing a new good read.'
+  );
   const BIO_MAX_LENGTH = 280;
   const PHOTO_MAX_FILE_SIZE = 5 * 1024 * 1024; // 5 MB
   const [photoObject, setPhotoObject] = useState('');
   const [photoFile, setPhotoFile] = useState(null);
-  const [photoPreview, setPhotoPreview] = useState('');
-  const [removePhoto, setRemovePhoto] = useState(false);
-  const editSnapshot = useRef(null);
-
-  useEffect(() => {
-    if (!photoFile) {
-      setPhotoPreview('');
-      return;
-    }
-
-    const url = URL.createObjectURL(photoFile);
-    setPhotoPreview(url);
-
-    return () => URL.revokeObjectURL(url);
-  }, [photoFile]);
   const [photoUploadError, setPhotoUploadError] = useState('');
   const [photoUploading, setPhotoUploading] = useState(false);
-  const [showCropModal, setShowCropModal] = useState(false);
-  const [crop, setCrop] = useState({ x: 0, y: 0 });
-  const [croppedAreaPixels, setCroppedAreaPixels] = useState(null);
-  const [imageSrc, setImageSrc] = useState(null);
   const [phone, setPhone] = useState('(555) 123-4567');
   const [isSaving, setIsSaving] = useState(false);
   const [settingsMessage, setSettingsMessage] = useState('');
   const [saveMessage, setSaveMessage] = useState('');
   const [readingReminders, setReadingReminders] = useState(true);
   const [newRecommendations, setNewRecommendations] = useState(true);
-  const [defaultReadingTime, setDefaultReadingTime] = useState(30);
 
   // Shelf state
   const [shelves, setShelves] = useState([]);
-  const [shelvesLoading, setShelvesLoading] = useState(true);
-  const [shelvesError, setShelvesError] = useState('');
   const [editingShelfId, setEditingShelfId] = useState(null);
   const [newShelfName, setNewShelfName] = useState('');
   const [newShelfDescription, setNewShelfDescription] = useState('');
@@ -140,49 +84,9 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
   const [searchError, setSearchError] = useState('');
   const [addedBookKeys, setAddedBookKeys] = useState(() => new Set());
   const [savedMessage, setSavedMessage] = useState('');
-  // Book whose remove request is in flight, so its button can be disabled.
   const [removingBookKey, setRemovingBookKey] = useState(null);
 
-  // Chapter reactions shown on the profile (from BookDetail progress updates)
-  const [userReactions, setUserReactions] = useState([]);
-  const [reactionsLoading, setReactionsLoading] = useState(true);
-  const [reactionsError, setReactionsError] = useState('');
-
-  useEffect(() => {
-    let cancelled = false;
-
-    setUserReactions([]);
-    setReactionsLoading(true);
-    setReactionsError('');
-
-    if (!user?.id) {
-      setReactionsLoading(false);
-      return;
-    }
-
-    fetchMyBookPageReactions()
-      .then(data => {
-        if (!cancelled) {
-          setUserReactions(
-            data.filter(item => item.user_id === user.id)
-          );
-        }
-      })
-      .catch(error => {
-        console.error('Could not load chapter reactions:', error);
-
-        if (!cancelled) {
-          setReactionsError('Could not load your chapter reactions.');
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setReactionsLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [user?.id]);
+  const [userReactions] = useState([]);
   const [userReviews, setUserReviews] = useState([]);
   const [reviewsLoading, setReviewsLoading] = useState(true);
   const [reviewsError, setReviewsError] = useState('');
@@ -214,12 +118,9 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
     return () => { cancelled = true; };
   }, [user?.id]);
 
-  // New shelf creation state
   const [showNewShelfModal, setShowNewShelfModal] = useState(false);
   const [newShelfNameValidation, setNewShelfNameValidation] = useState('');
 
-  // Stable loader: returns shelves plus any load error, so callers decide
-  // when to apply them (and can render feedback from a promise callback).
   const loadShelves = useCallback(async () => {
     if (!user) return { shelves: [], error: '' };
     try {
@@ -240,37 +141,31 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
     async function loadProfileData() {
       const { data, error } = await supabase
         .from('profiles')
-        .select('full_name, bio, phone, photo_object, reading_reminders, new_recommendations, default_reading_time')
+        .select('full_name, bio, phone, photo_object, reading_reminders, new_recommendations')
         .eq('id', user.id)
         .single();
 
       if (!error && data) {
         if (data.full_name) setFullName(data.full_name);
-        setBio(data.bio ?? '');
+        if (data.bio) setBio(data.bio);
         if (data.phone) setPhone(data.phone);
-        setPhotoObject(data.photo_object ?? '');
+        if (data.photo_object) setPhotoObject(data.photo_object);
         if (data.reading_reminders !== undefined) setReadingReminders(Boolean(data.reading_reminders));
         if (data.new_recommendations !== undefined) setNewRecommendations(Boolean(data.new_recommendations));
-        if (data.default_reading_time !== undefined) setDefaultReadingTime(Number(data.default_reading_time));
       }
     }
 
     loadProfileData();
-    setShelvesLoading(true);
-    setShelvesError('');
-    // Every account owns the three default shelves. Seed any that are missing
-    // before reading the list, so they appear on the user's very first load.
     ensureDefaultShelves(user.id)
       .catch((err) => console.warn('Could not seed default shelves:', err))
       .finally(() => {
         loadShelves().then((result) => {
           if (cancelled) return;
           if (result.error) {
-            setShelvesError(result.error);
+            setSavedMessage(result.error);
           } else {
             setShelves(result.shelves);
           }
-          setShelvesLoading(false);
         });
       });
 
@@ -289,8 +184,6 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
   const canRenameShelf = (shelf) =>
     Boolean(shelf && !isProtectedShelf(shelf));
 
-  // `activeShelf` is declared here (before handlers that reference it) to keep
-  // the closure obvious and avoid any TDZ confusion.
   const activeShelf =
     view === 'shelfDetail'
       ? shelves.find((shelf) => shelf.id === activeShelfId) || null
@@ -347,9 +240,6 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
   const handleSaveShelf = async (shelfId) => {
     if (!user || !shelfId) return;
     try {
-      // Default shelves are matched by name throughout the app (status sync,
-      // the pinned order), so their name is never rewritten even if a caller
-      // sends one.
       const shelf = shelves.find((s) => s.id === shelfId);
       const nextName = isProtectedShelf(shelf) ? shelf.name : newShelfName.trim();
 
@@ -402,8 +292,6 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
 
     const shelf = shelves.find((s) => s.id === shelfId);
 
-    // Guard here as well as in the UI and the RPC: the default shelves are
-    // part of the product, not user data.
     if (isProtectedShelf(shelf)) {
       setSavedMessage('Default shelves cannot be deleted.');
       setTimeout(() => setSavedMessage(''), 2500);
@@ -420,7 +308,6 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
       return;
     }
     try {
-      // deleteShelf resolves false when the RPC refused the delete.
       const deleted = await deleteShelf(user.id, shelfId);
 
       if (!deleted) {
@@ -442,7 +329,6 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
     }
   };
 
-  // Tapping a search result drops that book straight onto the shelf.
   const addingShelfBookRef = useRef(false);
 
   const handleTapBookToAdd = async (book) => {
@@ -450,7 +336,6 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
 
     const bookKey = book.bookId || book.id;
     if (addedBookKeys.has(bookKey)) return;
-
     if (addingShelfBookRef.current) return;
 
     const targetShelf = shelves.find(s => s.id === addBookShelfId);
@@ -513,8 +398,6 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
     }
   };
 
-  // Remove a single book from a shelf. Kept inline on the shelf card so the
-  // user can prune a shelf without opening the book detail page.
   const handleRemoveBookFromShelf = async (shelfId, book, confirmed = false) => {
     if (!user || !shelfId || !book) return;
 
@@ -619,65 +502,6 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
     }
   };
 
-  const handleCropSave = async () => {
-    if (!imageSrc || !croppedAreaPixels) return;
-    try {
-      setPhotoUploading(true);
-      setPhotoUploadError('');
-
-      const blob = await getCroppedBlob(imageSrc, croppedAreaPixels);
-      const file = new File([blob], `profile_${user.id}_${Date.now()}.jpg`, {
-        type: 'image/jpeg',
-      });
-      const path = `profile_${user.id}_${Date.now()}.jpg`;
-
-      const { data, error: uploadError } = await supabase.storage
-        .from(PROFILE_PHOTO_BUCKET)
-        .upload(path, file, { cacheControl: '3600', contentType: 'image/jpeg' });
-      if (uploadError) throw uploadError;
-      if (!data || !data.path) throw new Error('Upload did not return a path.');
-
-      setPhotoObject(data.path);
-      setPhotoFile(null);
-      setImageSrc(null);
-      setCroppedAreaPixels(null);
-      setShowCropModal(false);
-      setPhotoUploadError('');
-      setSavedMessage('Profile photo saved successfully!');
-      setTimeout(() => setSavedMessage(''), 2000);
-    } catch (err) {
-      console.error('Photo upload error:', err);
-      setPhotoUploadError(err?.message || 'Could not upload the photo.');
-    } finally {
-      setPhotoUploading(false);
-    }
-  };
-
-  const openProfileEditor = () => {
-    editSnapshot.current = { fullName, bio, phone };
-    setPhotoFile(null);
-    setRemovePhoto(false);
-    setPhotoUploadError('');
-    setSaveMessage('');
-    setView('edit');
-  };
-
-  const cancelProfileEditor = () => {
-    if (isSaving) return;
-
-    if (editSnapshot.current) {
-      setFullName(editSnapshot.current.fullName);
-      setBio(editSnapshot.current.bio);
-      setPhone(editSnapshot.current.phone);
-    }
-
-    setPhotoFile(null);
-    setRemovePhoto(false);
-    setPhotoUploadError('');
-    setSaveMessage('');
-    setView('main');
-  };
-
   const handleSaveProfile = async (e) => {
     e.preventDefault();
     if (bio.length > BIO_MAX_LENGTH) {
@@ -688,12 +512,17 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
     setSaveMessage('');
     try {
       const currentPhotoObject = photoObject;
-      let newPhotoObject = removePhoto ? null : currentPhotoObject;
+      let newPhotoObject = currentPhotoObject;
       if (photoFile) {
         newPhotoObject = await uploadPhoto(photoFile);
         if (!newPhotoObject) {
           setSaveMessage('Could not upload the photo. Please use an image 5 MB or smaller.');
           return;
+        }
+      }
+      if (newPhotoObject && newPhotoObject !== currentPhotoObject) {
+        if (currentPhotoObject) {
+          await supabase.storage.from(PROFILE_PHOTO_BUCKET).remove([currentPhotoObject]);
         }
       }
       const { error } = await supabase.from('profiles').upsert(
@@ -710,30 +539,14 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
         },
         { onConflict: 'id' }
       );
-      if (error) {
-        if (newPhotoObject && newPhotoObject !== currentPhotoObject) {
-          await supabase.storage.from(PROFILE_PHOTO_BUCKET)
-            .remove([newPhotoObject]);
-        }
-        throw error;
-      }
-
-      setPhotoObject(newPhotoObject ?? '');
+      if (error) throw error;
       setPhotoFile(null);
-      setRemovePhoto(false);
       setPhotoUploadError('');
-      setSaveMessage('');
-      editSnapshot.current = null;
-      setView('main');
-
-      if (currentPhotoObject && currentPhotoObject !== newPhotoObject) {
-        supabase.storage.from(PROFILE_PHOTO_BUCKET)
-          .remove([currentPhotoObject])
-          .then(({ error }) => {
-            if (error) console.warn('Old photo cleanup:', error);
-          })
-          .catch(console.warn);
-      }
+      setSaveMessage('Profile saved successfully!');
+      setTimeout(() => {
+        setSaveMessage('');
+        setView('main');
+      }, 1000);
     } catch (err) {
       console.error('Save profile error:', err);
       const isInternal = /internal|timeout|ECONNREFUSED/i.test(err?.message || '');
@@ -746,15 +559,13 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
       setIsSaving(false);
     }
   };
+
   const openShelfDetail = (shelfId) => {
     setActiveShelfId(shelfId);
     setShelfDetailFrom(view);
     setView('shelfDetail');
   };
 
-  // Shelf rows carry the shelf_books row id as `id`; BookDetail needs the
-  // book's own id, so map it explicitly rather than letting it fall back to
-  // the join row.
   const handleSelectBook = (book) => {
     if (!book) return;
     onSelectBook?.({
@@ -821,9 +632,6 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
     setSearchQuery('');
     setSearchResults([]);
     setSearchError('');
-    // shelf_books has no unique constraint on (shelf_id, book_id), so without
-    // this seed a second tap would insert a duplicate row for a book that is
-    // already on the shelf.
     setAddedBookKeys(
       new Set(
         (shelf?.books || [])
@@ -831,9 +639,6 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
           .filter(Boolean)
       )
     );
-    // NOTE: newShelfName and newShelfNameValidation belong to the New Shelf
-    // dialog, NOT the Add Books modal. Do NOT reset them here — that would
-    // wipe out any in-progress New Shelf input when the user opens Add Books.
     setShowAddBookModal(true);
   };
 
@@ -998,8 +803,6 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
                       type="button"
                       className={styles.shelfBookCoverBtn}
                       onClick={() => {
-                        // While editing, the cover is not a navigation target —
-                        // the remove button overlays it.
                         if (isEditing) return;
                         handleSelectBook(book);
                       }}
@@ -1086,38 +889,17 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
               <button
                 type="button"
                 className={styles.editBadge}
-                onClick={openProfileEditor}
+                onClick={() => setView('edit')}
               >
                 ✎
               </button>
             </div>
             <h2 className={styles.userName}>{fullName || 'Jane Reader'}</h2>
-            {bio.trim() && <p className={styles.userBio}>{bio}</p>}
+            <p className={styles.userBio}>{bio}</p>
           </div>
 
           <section className={styles.shelfSection}>
-            {shelvesLoading ? (
-              <div className={styles.shelfLoadingList}
-                   role="status"
-                   aria-label="Loading your shelves">
-                {[0, 1, 2].map(row => (
-                  <div key={row} className={styles.shelfSkeleton}
-                       aria-hidden="true">
-                    <div className={styles.skeletonTitle} />
-                    <div className={styles.skeletonShelf}>
-                      {[0, 1, 2, 3].map(book => (
-                        <div key={book}
-                             className={styles.skeletonBook} />
-                      ))}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : shelvesError ? (
-              <p className={styles.shelfDescription} role="alert">
-                {shelvesError} Please refresh to try again.
-              </p>
-            ) : shelves.length === 0 ? (
+            {shelves.length === 0 ? (
               <div className={styles.emptyShelves}>
                 <p className={styles.emptyText}>You don't have any shelves yet.</p>
                 <button
@@ -1178,7 +960,7 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
                         {item.includes_spoilers ? ' · Contains spoilers' : ''}
                       </div>
 
-                      {item.review_text && <ExpandableReviewText text={item.review_text} />}
+                      {item.review_text && <p>{item.review_text}</p>}
                     </article>
                   ))}
                 </div>
@@ -1201,25 +983,14 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
               <span>Chapter Reactions</span>
             </div>
             <div className={`${styles.shelfCard} ${styles.currentReadsBg}`}>
-              {reactionsLoading ? (
-                <p className={styles.shelfDescription}>
-                  Loading your chapter reactions...
-                </p>
-              ) : reactionsError ? (
-                <p className={styles.shelfDescription}>
-                  {reactionsError}
-                </p>
-              ) : userReactions.length === 0 ? (
+              {userReactions.length === 0 ? (
                 <p className={styles.shelfDescription}>
                   No chapter reactions yet. Open a book and select Progress Update!
                 </p>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                   {userReactions.slice(0, 2).map((item) => (
-                    <div
-                      key={item.id}
-                      className={styles.myReviewCard}
-                    >
+                    <div key={item.id} className={styles.myReviewCard}>
                       <button
                         type="button"
                         className={styles.myReviewTitle}
@@ -1227,9 +998,7 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
                       >
                         {item.book_title} · Chapter {item.page_number} ›
                       </button>
-                      <p>
-                        &ldquo;{item.reaction}&rdquo;
-                      </p>
+                      <p>&ldquo;{item.reaction}&rdquo;</p>
                     </div>
                   ))}
                 </div>
@@ -1297,7 +1066,7 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
                         {item.includes_spoilers ? ' · Contains spoilers' : ''}
                       </div>
 
-                      {item.review_text && <ExpandableReviewText text={item.review_text} />}
+                      {item.review_text && <p>{item.review_text}</p>}
                     </article>
                   ))}
                 </div>
@@ -1323,25 +1092,14 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
               <span>Chapter Reactions</span>
             </div>
             <div className={`${styles.shelfCard} ${styles.currentReadsBg}`}>
-              {reactionsLoading ? (
-                <p className={styles.shelfDescription}>
-                  Loading your chapter reactions...
-                </p>
-              ) : reactionsError ? (
-                <p className={styles.shelfDescription}>
-                  {reactionsError}
-                </p>
-              ) : userReactions.length === 0 ? (
+              {userReactions.length === 0 ? (
                 <p className={styles.shelfDescription}>
                   No chapter reactions yet. Open a book and select Progress Update!
                 </p>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                   {userReactions.map((item) => (
-                    <div
-                      key={item.id}
-                      className={styles.myReviewCard}
-                    >
+                    <div key={item.id} className={styles.myReviewCard}>
                       <button
                         type="button"
                         className={styles.myReviewTitle}
@@ -1349,9 +1107,7 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
                       >
                         {item.book_title} · Chapter {item.page_number} ›
                       </button>
-                      <p>
-                        &ldquo;{item.reaction}&rdquo;
-                      </p>
+                      <p>&ldquo;{item.reaction}&rdquo;</p>
                     </div>
                   ))}
                 </div>
@@ -1363,14 +1119,14 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
 
       {view === 'edit' && (
         <div className={styles.subView}>
-          <button type="button" className={styles.backBtn} onClick={cancelProfileEditor} disabled={isSaving}>
+          <button type="button" className={styles.backBtn} onClick={() => setView('main')}>
             ← Edit Profile
           </button>
           <div className={styles.avatarWrapperCenter}>
-            {!removePhoto && (photoPreview || photoObject) ? (
+            {photoObject ? (
               <div className={styles.avatarImageWrap}>
                 <img
-                  src={photoPreview || photoUrlFor(photoObject)}
+                  src={photoUrlFor(photoObject)}
                   alt="Profile"
                   className={styles.avatarImage}
                 />
@@ -1381,41 +1137,28 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
             <input
               type="file"
               accept="image/png,image/jpeg,image/webp"
+              capture="user"
               style={{ display: 'none' }}
               id="photo-input"
-              onChange={(e) => {
+              onChange={async (e) => {
                 const file = e.target.files?.[0];
-                e.target.value = '';
                 if (!file) return;
-
-                if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
-                  setPhotoUploadError('Please select a JPG, PNG or WebP image.');
-                  return;
-                }
-
-                if (file.size > PHOTO_MAX_FILE_SIZE) {
-                  setPhotoUploadError('The photo must be 5 MB or smaller.');
-                  return;
-                }
-
                 setPhotoFile(file);
-                setRemovePhoto(false);
-
-                const reader = new FileReader();
-                reader.onload = (event) => {
-                  setImageSrc(event.target.result);
-                  setCroppedAreaPixels(null);
-                  setShowCropModal(true);
-                };
-                reader.readAsDataURL(file);
                 setPhotoUploadError('');
+                const path = await uploadPhoto(file);
+                if (path) {
+                  setPhotoObject(path);
+                  setPhotoFile(null);
+                }
+                // Reset so selecting the same file again re-triggers onChange.
+                e.target.value = '';
               }}
             />
             <button
               type="button"
               className={styles.editBadgeCenter}
               onClick={() => document.getElementById('photo-input').click()}
-              disabled={photoUploading || isSaving}
+              disabled={photoUploading}
               title={photoUploading ? 'Uploading…' : 'Change photo'}
             >
               {photoUploading ? '⏳' : '✎'}
@@ -1423,85 +1166,8 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
             {photoUploadError && (
               <p className={styles.saveFeedback} style={{ textAlign: 'center' }}>{photoUploadError}</p>
             )}
-
-            {/* Crop Modal */}
-            {showCropModal && imageSrc && (
-              <div className={styles.cropOverlay} onClick={() => setShowCropModal(false)}>
-                <div
-                  className={styles.cropModal}
-                  onClick={(e) => e.stopPropagation()}
-                  role="dialog"
-                  aria-modal="true"
-                  aria-label="Crop profile photo"
-                >
-                  <div className={styles.cropHeader}>
-                    <h2 className={styles.cropTitle}>Crop Photo</h2>
-                    <button
-                      type="button"
-                      className={styles.cropClose}
-                      onClick={() => setShowCropModal(false)}
-                      aria-label="Cancel crop"
-                    >
-                      ✕
-                    </button>
-                  </div>
-                  <div className={styles.cropContainer}>
-                    <Cropper
-                      image={imageSrc}
-                      crop={crop}
-                      onCropChange={setCrop}
-                      onCropComplete={(_area, areaPixels) => setCroppedAreaPixels(areaPixels)}
-                      aspect={1}
-                      showGrid={false}
-                      zoomSpeed={0.3}
-                      cropSize={{ width: 240, height: 240 }}
-                    />
-                  </div>
-                  <div className={styles.cropActions}>
-                    <button
-                      type="button"
-                      className={styles.cropCancelBtn}
-                      onClick={() => setShowCropModal(false)}
-                      disabled={photoUploading}
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      className={styles.cropSaveBtn}
-                      onClick={handleCropSave}
-                      disabled={photoUploading || !croppedAreaPixels}
-                    >
-                      {photoUploading ? 'Uploading...' : 'Save Photo'}
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
           </div>
-          <div className={styles.photoActions}>
-            <button
-              type="button"
-              disabled={isSaving}
-              onClick={() => document.getElementById('photo-input').click()}
-            >
-              {photoObject || photoFile ? 'Change photo' : 'Add photo'}
-            </button>
 
-            {!removePhoto && (photoObject || photoFile) && (
-              <button
-                type="button"
-                disabled={isSaving}
-                onClick={() => {
-                  setPhotoFile(null);
-                  setRemovePhoto(true);
-                  setPhotoUploadError('');
-                }}
-              >
-                Remove photo
-              </button>
-            )}
-          </div>
           <form onSubmit={handleSaveProfile} className={styles.editForm}>
             <div className={styles.fieldGroup}>
               <label className={styles.fieldLabel}>NAME</label>
@@ -1513,17 +1179,12 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
               />
             </div>
             <div className={styles.fieldGroup}>
-              <label className={styles.fieldLabel}>BIO (OPTIONAL)</label>
+              <label className={styles.fieldLabel}>BIO</label>
               <textarea
                 className={`${styles.fieldInput} ${styles.textArea}`}
                 value={bio}
-                placeholder="Tell us a little about yourself..."
-                maxLength={BIO_MAX_LENGTH}
                 onChange={(e) => setBio(e.target.value)}
               />
-              <small className={styles.bioCounter}>
-                {bio.length}/{BIO_MAX_LENGTH}
-              </small>
             </div>
             <div className={styles.fieldGroup}>
               <label className={styles.fieldLabel}>EMAIL</label>
@@ -1547,14 +1208,6 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
             <button type="submit" className={styles.saveBtn} disabled={isSaving}>
               {isSaving ? 'Saving...' : 'Save Changes'}
             </button>
-            <button
-              type="button"
-              className={styles.cancelProfileBtn}
-              onClick={cancelProfileEditor}
-              disabled={isSaving}
-            >
-              Cancel
-            </button>
           </form>
         </div>
       )}
@@ -1567,13 +1220,13 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
 
           <div className={styles.settingsGroup}>
             <p className={styles.sectionHeader}>PERSONAL INFO</p>
-            <button type="button" className={styles.settingItem} onClick={openProfileEditor}>
+            <button type="button" className={styles.settingItem} onClick={() => setView('edit')}>
               <span>Name &amp; Bio</span> <span>›</span>
             </button>
-            <button type="button" className={styles.settingItem} onClick={openProfileEditor}>
+            <button type="button" className={styles.settingItem} onClick={() => setView('edit')}>
               <span>Email Address</span> <span>›</span>
             </button>
-            <button type="button" className={styles.settingItem} onClick={openProfileEditor}>
+            <button type="button" className={styles.settingItem} onClick={() => setView('edit')}>
               <span>Phone Number</span> <span>›</span>
             </button>
           </div>
@@ -1629,25 +1282,6 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
             </div>
           </div>
 
-          <div className={styles.settingsGroup}>
-            <p className={styles.sectionHeader}>READING TIMER PREFERENCES</p>
-            <div className={styles.settingToggleItem}>
-              <span>Default Reading Time (minutes)</span>
-              <input
-                type="number"
-                className={styles.toggleSwitch}
-                min={1}
-                max={1440}
-                value={defaultReadingTime}
-                onChange={(e) => {
-                  const v = Math.min(1440, Math.max(1, Number(e.target.value) || 1));
-                  setDefaultReadingTime(v);
-                  saveSetting('default_reading_time', v, () => setDefaultReadingTime(defaultReadingTime));
-                }}
-              />
-            </div>
-          </div>
-
           {settingsMessage && <p className={styles.saveFeedback}>{settingsMessage}</p>}
 
           <button type="button" className={styles.signOutBtn} onClick={logout}>
@@ -1663,28 +1297,7 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
           </button>
           <h2 className={styles.shelvesPageTitle}>Your Shelves</h2>
 
-          {shelvesLoading ? (
-              <div className={styles.shelfLoadingList}
-                   role="status"
-                   aria-label="Loading your shelves">
-                {[0, 1, 2].map(row => (
-                  <div key={row} className={styles.shelfSkeleton}
-                       aria-hidden="true">
-                    <div className={styles.skeletonTitle} />
-                    <div className={styles.skeletonShelf}>
-                      {[0, 1, 2, 3].map(book => (
-                        <div key={book}
-                             className={styles.skeletonBook} />
-                      ))}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : shelvesError ? (
-              <p className={styles.shelfDescription} role="alert">
-                {shelvesError} Please refresh to try again.
-              </p>
-            ) : shelves.length === 0 ? (
+          {shelves.length === 0 ? (
             <div className={styles.emptyShelves}>
               <p className={styles.emptyText}>You don't have any shelves yet.</p>
               <button type="button" className={styles.newShelfBtn} onClick={openNewShelfModal}>
@@ -1705,7 +1318,6 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
         </div>
       )}
 
-      {/* Full shelf page */}
       {view === 'shelfDetail' && (
         <div className={styles.shelfDetailView}>
           {activeShelf ? (
@@ -1741,9 +1353,6 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
                 </span>
               </div>
 
-              {/* Shelf-level actions. The Rename dialog is rendered at the top
-                  level (below) rather than nested here, so closing edit mode
-                  cannot orphan a visible overlay. */}
               {detailEditing && !isProtectedShelf(activeShelf) && (
                 <div className={styles.detailShelfActions}>
                   {canRenameShelf(activeShelf) && (
@@ -1852,8 +1461,6 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
         </div>
       )}
 
-      {/* Rename Shelf dialog — rendered at top level so it is not unmounted
-          when edit mode toggles off, and its state is always cleared. */}
       {showRenameShelf && activeShelf && canRenameShelf(activeShelf) && (
         <div className={styles.renameOverlay}>
           <div
@@ -2044,31 +1651,31 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
                       }
                     }}
                   >
-                  <span className={styles.addBookResultInfo}>
-                    <span className={styles.addBookResultCoverWrap}>
-                      <span
-                        className={styles.addBookResultCoverFallback}
-                        aria-hidden="true"
-                      >
+                    <span className={styles.addBookResultInfo}>
+                      <span className={styles.addBookResultCoverWrap}>
+                        <span
+                          className={styles.addBookResultCoverFallback}
+                          aria-hidden="true"
+                        >
+                          {book.title}
+                        </span>
+                        {(book.coverUrl || book.cover) && (
+                          <img
+                            src={book.coverUrl || book.cover}
+                            alt=""
+                            loading="lazy"
+                            className={styles.addBookResultCover}
+                            onError={(e) => e.currentTarget.remove()}
+                          />
+                        )}
+                      </span>
+                      <span className={styles.addBookResultTitle}>
                         {book.title}
                       </span>
-                      {(book.coverUrl || book.cover) && (
-                        <img
-                          src={book.coverUrl || book.cover}
-                          alt=""
-                          loading="lazy"
-                          className={styles.addBookResultCover}
-                          onError={(e) => e.currentTarget.remove()}
-                        />
-                      )}
                     </span>
-                    <span className={styles.addBookResultTitle}>
-                      {book.title}
+                    <span className={styles.addBookIndicator}>
+                      {isAdded ? '✓ Added' : '+'}
                     </span>
-                  </span>
-                  <span className={styles.addBookIndicator}>
-                    {isAdded ? '✓ Added' : '+'}
-                  </span>
                   </div>
                 );
               })}
@@ -2087,6 +1694,7 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
           </div>
         </div>
       )}
+
       {appDialog && (
         <AppDialog
           title={appDialog.title}
