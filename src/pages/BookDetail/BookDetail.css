@@ -90,6 +90,14 @@
   position: relative;
 }
 
+.book-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
 .status-dropdown-btn {
   display: inline-flex;
   align-items: center;
@@ -107,6 +115,35 @@
 
 .status-dropdown-btn:hover {
   background-color: var(--ll-background-color-ede0c9, #ede0c9);
+}
+
+.amazon-buy-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 10px 18px;
+  border-radius: 20px;
+  background-color: #5b3113;
+  color: #fdf8f3;
+  border: 1px solid #5b3113;
+  font-family: 'Inter', sans-serif;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 0.15s ease, transform 0.12s ease;
+}
+
+.amazon-buy-btn:hover {
+  background-color: #754522;
+  transform: translateY(-1px);
+}
+
+[data-theme="dark"] .amazon-buy-btn {
+  background-color: #d6a472;
+  color: #241409;
+  border-color: #d6a472;
 }
 
 .status-dropdown-menu {

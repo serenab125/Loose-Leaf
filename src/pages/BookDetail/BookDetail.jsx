@@ -138,6 +138,13 @@ export default function BookDetail({ book, user, onBack, onUpdateStatus }) {
   ).trim();
   const resolvedBookTitle = String(book?.title || 'Untitled Book').trim();
 
+  const amazonSearchUrl = book?.title
+    ? `https://www.amazon.com/s?${new URLSearchParams({
+        k: `${resolvedBookTitle} ${book?.author || ''}`.trim(),
+        i: 'stripbooks',
+      }).toString()}`
+    : '';
+
   // Fetch missing book overview/description automatically
   useEffect(() => {
     let cancelled = false;
@@ -339,55 +346,52 @@ export default function BookDetail({ book, user, onBack, onUpdateStatus }) {
     };
   }, [resolvedBookId, user?.id]);
 
-const compatibilityAuthorIds = [
-  ...new Set([
-    ...reviewsList.map((review) => review.userId),
-    ...allBookReactions.map((reaction) => reaction.userId),
-  ]),
-]
-  .filter((id) => id && id !== user?.id)
-  .sort()
-  .join(',');
+  const compatibilityAuthorIds = [
+    ...new Set([
+      ...reviewsList.map((review) => review.userId),
+      ...allBookReactions.map((reaction) => reaction.userId),
+    ]),
+  ]
+    .filter((id) => id && id !== user?.id)
+    .sort()
+    .join(',');
 
+  useEffect(() => {
+    let cancelled = false;
 
+    // Clear old scores when the book, user, or authors change.
+    setCompatibilityScores({});
 
-useEffect(() => {
-  let cancelled = false;
+    if (!resolvedBookId || !user?.id || !compatibilityAuthorIds) {
+      return () => {
+        cancelled = true;
+      };
+    }
 
-  // Clear old scores when the book, user, or authors change.
-  setCompatibilityScores({});
+    const authorIds = compatibilityAuthorIds.split(',');
 
-  if (!resolvedBookId || !user?.id || !compatibilityAuthorIds) {
+    async function fetchScores() {
+      try {
+        const scores = await loadCompatibilityScores(
+          resolvedBookId,
+          authorIds,
+          user.id
+        );
+
+        if (!cancelled) {
+          setCompatibilityScores(Object.fromEntries(scores));
+        }
+      } catch (error) {
+        console.warn('Could not load compatibility scores:', error);
+      }
+    }
+
+    fetchScores();
+
     return () => {
       cancelled = true;
     };
-  }
-
-  const authorIds = compatibilityAuthorIds.split(',');
-
-  async function fetchScores() {
-    try {
-      const scores = await loadCompatibilityScores(
-        resolvedBookId,
-        authorIds,
-        user.id
-      );
-
-      if (!cancelled) {
-        setCompatibilityScores(Object.fromEntries(scores));
-      }
-    } catch (error) {
-      console.warn('Could not load compatibility scores:', error);
-    }
-  }
-
-  fetchScores();
-
-  return () => {
-    cancelled = true;
-  };
-}, [resolvedBookId, user?.id, compatibilityAuthorIds]);
-
+  }, [resolvedBookId, user?.id, compatibilityAuthorIds]);
 
   // Load the saved reading status and the user's shelves for this book.
   useEffect(() => {
@@ -521,10 +525,6 @@ useEffect(() => {
     // Currently Reading / Finished / Did Not Finish
     setStatusSaving(true);
     try {
-      // Only one book can hold the "current read" slot. Hand it over first:
-      // the previous holder loses its status and leaves the Current Reads
-      // shelf, otherwise saving this book as currently reading violates the
-      // one_current_read_per_user unique index and the whole save fails.
       let evicted = [];
       if (option === 'Currently Reading' && user?.id) {
         evicted = await clearOtherCurrentReads(user.id, resolvedBookId);
@@ -558,9 +558,6 @@ useEffect(() => {
         status: option,
       });
 
-      // A reading status also files the book on the matching default shelf
-      // and removes it from the other status shelves. Best-effort: the
-      // status itself is already saved if this fails.
       let shelfSuffix = '';
       try {
         const result = await syncBookToStatusShelf({
@@ -597,8 +594,6 @@ useEffect(() => {
       setStatusMessage(`Saved — ${option}.${shelfSuffix}${evictedNote}`);
       setTimeout(() => setStatusMessage(''), 3000);
 
-      // Ask instead of forcing: marking a book Finished opens a prompt, and
-      // the review form only opens when the user chooses to write one.
       if (option === 'Finished') {
         setShowReviewPrompt(true);
       }
@@ -766,7 +761,6 @@ useEffect(() => {
       setStatusError('You can only have 4 favorites. Remove a book first.');
       return;
     }
-
 
     setStatusSaving(true);
     setStatusError('');
@@ -964,16 +958,30 @@ useEffect(() => {
           {book?.author ? `by ${book.author}` : 'Author unknown'}
         </p>
 
-        {/* Status Dropdown */}
+        {/* Status Dropdown & Buy on Amazon */}
         <div className="status-dropdown-container" ref={statusMenuRef}>
-          <button
-            type="button"
-            className="status-dropdown-btn"
-            onClick={toggleStatusDropdown}
-            disabled={statusSaving}
-          >
-            {statusSaving ? 'Saving…' : `${currentStatus} ▾`}
-          </button>
+          <div className="book-detail-actions">
+            <button
+              type="button"
+              className="status-dropdown-btn"
+              onClick={toggleStatusDropdown}
+              disabled={statusSaving}
+            >
+              {statusSaving ? 'Saving…' : `${currentStatus} ▾`}
+            </button>
+
+            {amazonSearchUrl && (
+              <a
+                href={amazonSearchUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="amazon-buy-btn"
+                aria-label={`Buy ${resolvedBookTitle} on Amazon`}
+              >
+                Buy on Amazon ↗
+              </a>
+            )}
+          </div>
 
           {showDropdown && (
             <div className={`status-dropdown-menu ${menuAbove ? 'above' : ''}`}>
