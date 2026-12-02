@@ -1,5 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Lobster&display=swap');
-
 .profileContainer {
   width: 100%;
   max-width: 393px;
@@ -60,6 +58,28 @@
   justify-content: center;
   font-size: 38px;
   color: #5b3113;
+}
+
+.avatarImageWrap {
+  width: 90px;
+  height: 90px;
+  border-radius: 50%;
+  overflow: hidden;
+  position: relative;
+  background-color: #e8ecc8;
+  flex-shrink: 0;
+}
+
+.avatarImage {
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+  display: block;
+  background-color: #e8ecc8;
+  vertical-align: top;
 }
 
 .editBadge,
@@ -1047,6 +1067,14 @@
 
 :global([data-theme="dark"]) .currentReadsBg,
 :global([data-theme="dark"]) .avatarCircle {
+  background: #353d2e;
+}
+
+:global([data-theme="dark"]) .avatarImageWrap {
+  background: #353d2e;
+}
+
+:global([data-theme="dark"]) .avatarImage {
   background: #353d2e;
 }
 
