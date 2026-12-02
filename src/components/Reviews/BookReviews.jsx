@@ -1,6 +1,7 @@
 
 import { useState } from 'react';
 import './BookReviews.css';
+import CompatibilityLabel from './CompatibilityLabel';
 
 export default function BookReviews({
   reviews = [],
@@ -9,6 +10,7 @@ export default function BookReviews({
   currentUserId = null,
   onEdit,
   onDelete,
+  onViewProfile,
 }) {
   const [category, setCategory] = useState('Analytical');
   const [sortOrder, setSortOrder] = useState('high');
@@ -46,33 +48,51 @@ export default function BookReviews({
         } ${review.classification?.toLowerCase() || ''}`}
       >
         <div className="review-card-header">
-          <div className="review-avatar" aria-hidden="true">
-            <svg
-              width="20"
-              height="20"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <circle cx="12" cy="8" r="3.5" />
-              <path d="M5 20v-1.5a7 7 0 0 1 14 0V20" />
-            </svg>
-          </div>
+          <button
+            type="button"
+            className="review-avatar review-profile-link"
+            aria-label={`View ${review.authorName || review.username || 'reader'}'s profile`}
+            onClick={() => onViewProfile?.(review.userId)}
+            disabled={!review.userId || !onViewProfile}
+          >
+            {review.authorPhotoUrl ? (
+              <img src={review.authorPhotoUrl} alt="" />
+            ) : (
+              <svg
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="8" r="3.5" />
+                <path d="M5 20v-1.5a7 7 0 0 1 14 0V20" />
+              </svg>
+            )}
+          </button>
 
           <div className="review-author">
-            <strong>
+            <button
+              type="button"
+              className="review-profile-name"
+              onClick={() => onViewProfile?.(review.userId)}
+              disabled={!review.userId || !onViewProfile}
+            >
               {review.authorName ||
                 review.username ||
                 'Anonymous Reader'}
-            </strong>
+            </button>
 
-            {isOwner && (
+            {isOwner ? (
               <span className="your-review-label">
                 YOUR REVIEW
               </span>
+            ) : (
+              <CompatibilityLabel score={review.compatibilityScore} />
             )}
           </div>
 

@@ -35,7 +35,38 @@ import EditReview from '../../components/Reviews/EditReview';
 import ReviewModal from '../../components/Reviews/ReviewModal';
 import ReviewForm from '../../reviews/ReviewForm';
 
+import CompatibilityLabel from '../../components/Reviews/CompatibilityLabel';
+import UserProfile from '../UserProfile/UserProfile';
 import './BookDetail.css';
+
+
+
+// RR-10: Retrieve compatibility scores for visible reviewers
+async function loadCompatibilityScores(bookId, authorIds, currentUserId) {
+  const uniqueIds = [...new Set(authorIds.filter(Boolean))]
+    .filter((id) => id !== currentUserId);
+
+  const results = await Promise.all(
+    uniqueIds.map(async (reviewerId) => {
+      const { data, error } = await supabase.rpc(
+        'get_review_compatibility',
+        {
+          p_book_id: bookId,
+          p_reviewer_id: reviewerId,
+        }
+      );
+
+      if (error) {
+        console.warn('Compatibility unavailable:', error.message);
+        return [reviewerId, null];
+      }
+
+      return [reviewerId, data];
+    })
+  );
+
+  return new Map(results);
+}
 
 const SHELF_NAME_SUGGESTIONS = [
   'Comfort Reads',
@@ -54,6 +85,7 @@ export default function BookDetail({ book, user, onBack, onUpdateStatus }) {
   const statusMenuRef = useRef(null);
   const [currentStatus, setCurrentStatus] = useState('Set Status');
   const [activeTab, setActiveTab] = useState('reviews');
+  const [viewingProfileUserId, setViewingProfileUserId] = useState(null);
 
   // Chapter Reaction Modal state (RR-06 + Edit/Delete)
   const [showReactionModal, setShowReactionModal] = useState(false);
@@ -74,6 +106,7 @@ export default function BookDetail({ book, user, onBack, onUpdateStatus }) {
 
   // Reviews state (populated strictly from Supabase)
   const [reviewsList, setReviewsList] = useState([]);
+  const [compatibilityScores, setCompatibilityScores] = useState({});
   const [editingReview, setEditingReview] = useState(null);
   const [deletingReview, setDeletingReview] = useState(null);
   const [creatingReview, setCreatingReview] = useState(false);
@@ -105,6 +138,13 @@ export default function BookDetail({ book, user, onBack, onUpdateStatus }) {
   ).trim();
   const resolvedBookTitle = String(book?.title || 'Untitled Book').trim();
 
+  const amazonSearchUrl = book?.title
+    ? `https://www.amazon.com/s?${new URLSearchParams({
+        k: `${resolvedBookTitle} ${book?.author || ''}`.trim(),
+        i: 'stripbooks',
+      }).toString()}`
+    : '';
+
   // Fetch missing book overview/description automatically
   useEffect(() => {
     let cancelled = false;
@@ -116,7 +156,7 @@ export default function BookDetail({ book, user, onBack, onUpdateStatus }) {
 
       try {
         const overview = await fetchBookOverview(book);
-        if (!cancelled) setBookOverview(overview);
+        if (!cancelled) setBookOverview(cleanBookOverview(overview));
       } catch (error) {
         console.warn('Could not load the book overview:', error);
         if (!cancelled) setBookOverview('');
@@ -180,6 +220,30 @@ export default function BookDetail({ book, user, onBack, onUpdateStatus }) {
 
       try {
         const dbReactions = await fetchBookPageReactions(resolvedBookId);
+        let reactionProfilesById = new Map();
+        const reactionUserIds = [
+          ...new Set((dbReactions || []).map((row) => row.user_id).filter(Boolean)),
+        ];
+
+        if (reactionUserIds.length > 0) {
+          try {
+            const { data: reactionProfiles, error: reactionProfilesError } =
+              await supabase.rpc('get_public_profiles', {
+                p_user_ids: reactionUserIds,
+              });
+
+            if (reactionProfilesError) {
+              console.warn('Could not load reaction authors:', reactionProfilesError);
+            } else {
+              reactionProfilesById = new Map(
+                (reactionProfiles || []).map((profile) => [profile.id, profile])
+              );
+            }
+          } catch (profileError) {
+            console.warn('Could not load reaction authors:', profileError);
+          }
+        }
+
         if (!cancelled) {
           const formatted = dbReactions.map((row) => ({
             id: row.id,
@@ -187,7 +251,15 @@ export default function BookDetail({ book, user, onBack, onUpdateStatus }) {
             reviewer:
               row.user_id === user?.id
                 ? 'You'
-                : row.reviewer_name || 'Reader',
+                : reactionProfilesById.get(row.user_id)?.full_name ||
+                  row.reviewer_name ||
+                  'Reader',
+            profilePhotoUrl: reactionProfilesById.get(row.user_id)?.photo_object
+              ? supabase.storage
+                  .from('profile_images')
+                  .getPublicUrl(reactionProfilesById.get(row.user_id).photo_object)
+                  .data.publicUrl
+              : '',
             chapterNumber: Number(row.page_number),
             text: row.reaction,
           }));
@@ -219,21 +291,25 @@ export default function BookDetail({ book, user, onBack, onUpdateStatus }) {
             ...new Set((dbReviews || []).map((row) => row.user_id)),
           ];
 
-          const { data: reviewerProfiles, error: profilesError } =
-            await supabase
-              .from('profiles')
-              .select('id, full_name')
-              .in('id', reviewerIds);
-
-          if (profilesError) {
-            console.warn('Could not load reviewer names:', profilesError);
+          let reviewerProfiles = [];
+          if (reviewerIds.length > 0) {
+            try {
+              const { data, error: profilesError } = await supabase.rpc(
+                'get_public_profiles',
+                { p_user_ids: reviewerIds }
+              );
+              if (profilesError) {
+                console.warn('Could not load reviewer names:', profilesError);
+              } else {
+                reviewerProfiles = data || [];
+              }
+            } catch (profileError) {
+              console.warn('Could not load reviewer names:', profileError);
+            }
           }
 
-          const namesById = new Map(
-            (reviewerProfiles || []).map((profile) => [
-              profile.id,
-              profile.full_name,
-            ])
+          const profilesById = new Map(
+            reviewerProfiles.map((profile) => [profile.id, profile])
           );
 
           const formattedReviews = (dbReviews || []).map((row) => ({
@@ -242,7 +318,13 @@ export default function BookDetail({ book, user, onBack, onUpdateStatus }) {
             authorName:
               row.user_id === user?.id
                 ? 'You'
-                : namesById.get(row.user_id) || 'Reader',
+                : profilesById.get(row.user_id)?.full_name || 'Reader',
+            authorPhotoUrl: profilesById.get(row.user_id)?.photo_object
+              ? supabase.storage
+                  .from('profile_images')
+                  .getPublicUrl(profilesById.get(row.user_id).photo_object)
+                  .data.publicUrl
+              : '',
             rating: row.rating_out_of_10 / 2,
             ratingOutOf10: row.rating_out_of_10,
             text: row.review_text,
@@ -263,6 +345,53 @@ export default function BookDetail({ book, user, onBack, onUpdateStatus }) {
       cancelled = true;
     };
   }, [resolvedBookId, user?.id]);
+
+  const compatibilityAuthorIds = [
+    ...new Set([
+      ...reviewsList.map((review) => review.userId),
+      ...allBookReactions.map((reaction) => reaction.userId),
+    ]),
+  ]
+    .filter((id) => id && id !== user?.id)
+    .sort()
+    .join(',');
+
+  useEffect(() => {
+    let cancelled = false;
+
+    // Clear old scores when the book, user, or authors change.
+    setCompatibilityScores({});
+
+    if (!resolvedBookId || !user?.id || !compatibilityAuthorIds) {
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const authorIds = compatibilityAuthorIds.split(',');
+
+    async function fetchScores() {
+      try {
+        const scores = await loadCompatibilityScores(
+          resolvedBookId,
+          authorIds,
+          user.id
+        );
+
+        if (!cancelled) {
+          setCompatibilityScores(Object.fromEntries(scores));
+        }
+      } catch (error) {
+        console.warn('Could not load compatibility scores:', error);
+      }
+    }
+
+    fetchScores();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [resolvedBookId, user?.id, compatibilityAuthorIds]);
 
   // Load the saved reading status and the user's shelves for this book.
   useEffect(() => {
@@ -396,10 +525,6 @@ export default function BookDetail({ book, user, onBack, onUpdateStatus }) {
     // Currently Reading / Finished / Did Not Finish
     setStatusSaving(true);
     try {
-      // Only one book can hold the "current read" slot. Hand it over first:
-      // the previous holder loses its status and leaves the Current Reads
-      // shelf, otherwise saving this book as currently reading violates the
-      // one_current_read_per_user unique index and the whole save fails.
       let evicted = [];
       if (option === 'Currently Reading' && user?.id) {
         evicted = await clearOtherCurrentReads(user.id, resolvedBookId);
@@ -433,9 +558,6 @@ export default function BookDetail({ book, user, onBack, onUpdateStatus }) {
         status: option,
       });
 
-      // A reading status also files the book on the matching default shelf
-      // and removes it from the other status shelves. Best-effort: the
-      // status itself is already saved if this fails.
       let shelfSuffix = '';
       try {
         const result = await syncBookToStatusShelf({
@@ -472,8 +594,6 @@ export default function BookDetail({ book, user, onBack, onUpdateStatus }) {
       setStatusMessage(`Saved — ${option}.${shelfSuffix}${evictedNote}`);
       setTimeout(() => setStatusMessage(''), 3000);
 
-      // Ask instead of forcing: marking a book Finished opens a prompt, and
-      // the review form only opens when the user chooses to write one.
       if (option === 'Finished') {
         setShowReviewPrompt(true);
       }
@@ -642,7 +762,6 @@ export default function BookDetail({ book, user, onBack, onUpdateStatus }) {
       return;
     }
 
-
     setStatusSaving(true);
     setStatusError('');
     try {
@@ -798,6 +917,15 @@ export default function BookDetail({ book, user, onBack, onUpdateStatus }) {
     }
   };
 
+  if (viewingProfileUserId) {
+    return (
+      <UserProfile
+        userId={viewingProfileUserId}
+        onBack={() => setViewingProfileUserId(null)}
+      />
+    );
+  }
+
   return (
     <main
       className={`book-detail-page ${
@@ -830,16 +958,30 @@ export default function BookDetail({ book, user, onBack, onUpdateStatus }) {
           {book?.author ? `by ${book.author}` : 'Author unknown'}
         </p>
 
-        {/* Status Dropdown */}
+        {/* Status Dropdown & Buy on Amazon */}
         <div className="status-dropdown-container" ref={statusMenuRef}>
-          <button
-            type="button"
-            className="status-dropdown-btn"
-            onClick={toggleStatusDropdown}
-            disabled={statusSaving}
-          >
-            {statusSaving ? 'Saving…' : `${currentStatus} ▾`}
-          </button>
+          <div className="book-detail-actions">
+            <button
+              type="button"
+              className="status-dropdown-btn"
+              onClick={toggleStatusDropdown}
+              disabled={statusSaving}
+            >
+              {statusSaving ? 'Saving…' : `${currentStatus} ▾`}
+            </button>
+
+            {amazonSearchUrl && (
+              <a
+                href={amazonSearchUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="amazon-buy-btn"
+                aria-label={`Buy ${resolvedBookTitle} on Amazon`}
+              >
+                Buy on Amazon ↗
+              </a>
+            )}
+          </div>
 
           {showDropdown && (
             <div className={`status-dropdown-menu ${menuAbove ? 'above' : ''}`}>
@@ -1025,8 +1167,12 @@ export default function BookDetail({ book, user, onBack, onUpdateStatus }) {
                 )}
 
               <BookReviews
-                reviews={reviewsList}
+                reviews={reviewsList.map((review) => ({
+                  ...review,
+                  compatibilityScore: compatibilityScores[review.userId] ?? null,
+                }))}
                 currentUserId={user?.id}
+                onViewProfile={setViewingProfileUserId}
                 onEdit={(review) => setEditingReview(review)}
                 onDelete={(review) => setDeletingReview(review)}
               />
@@ -1188,11 +1334,33 @@ export default function BookDetail({ book, user, onBack, onUpdateStatus }) {
 
                       <div className="review-card-header">
                         <div className="reviewer-profile">
-                          <div className="reviewer-avatar">
-                            {react.reviewer.charAt(0)}
-                          </div>
+                          <button
+                            type="button"
+                            className="reviewer-avatar profile-link-avatar"
+                            aria-label={`View ${react.reviewer}'s profile`}
+                            onClick={() => setViewingProfileUserId(react.userId)}
+                            disabled={!react.userId}
+                          >
+                            {react.profilePhotoUrl ? (
+                              <img src={react.profilePhotoUrl} alt="" />
+                            ) : (
+                              react.reviewer.charAt(0)
+                            )}
+                          </button>
+
                           <div>
-                            <h4 className="reviewer-name">{react.reviewer}</h4>
+                            <button
+                              type="button"
+                              className="reviewer-name profile-link-name"
+                              onClick={() => setViewingProfileUserId(react.userId)}
+                              disabled={!react.userId}
+                            >
+                              {react.reviewer}
+                            </button>
+
+                            {!isOwnReaction && (
+                              <CompatibilityLabel score={compatibilityScores[react.userId] ?? null}/>
+                            )}
                           </div>
                         </div>
                       </div>
