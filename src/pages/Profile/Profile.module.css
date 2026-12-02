@@ -807,6 +807,39 @@
   flex: 0 0 auto;
 }
 
+/* --- Book metadata (title + author) shown under the cover --- */
+
+.shelfBookCoverWrap {
+  display: block;
+}
+
+.shelfBookMeta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0 4px 6px;
+  overflow: hidden;
+}
+
+.shelfBookTitle {
+  font-size: 12px;
+  font-weight: 600;
+  color: #5b3113;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 120px;
+}
+
+.shelfBookAuthor {
+  font-size: 11px;
+  color: #8c7365;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 120px;
+}
+
 /* Always visible (no hover on touch); sits inside the cover so the
    overflow-x scroller on .bookRow does not clip it. */
 .removeBookBtn {
