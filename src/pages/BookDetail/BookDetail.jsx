@@ -58,7 +58,7 @@ async function loadCompatibilityScores(bookId, authorIds, currentUserId) {
 
       if (error) {
         console.warn('Compatibility unavailable:', error.message);
-        return [reviewerId, null];
+        return [reviewerId, undefined];
       }
 
       return [reviewerId, data];
@@ -79,13 +79,20 @@ const SHELF_NAME_SUGGESTIONS = [
 /** Rough rendered height of the status menu, used to decide if it fits below. */
 const STATUS_MENU_HEIGHT = 440;
 
-export default function BookDetail({ book, user, onBack, onUpdateStatus }) {
+export default function BookDetail({
+  book,
+  user,
+  onBack,
+  onUpdateStatus,
+  onReturnToOriginalBook,
+}) {
   const [showDropdown, setShowDropdown] = useState(false);
   const [menuAbove, setMenuAbove] = useState(false);
   const statusMenuRef = useRef(null);
   const [currentStatus, setCurrentStatus] = useState('Set Status');
   const [activeTab, setActiveTab] = useState('reviews');
   const [viewingProfileUserId, setViewingProfileUserId] = useState(null);
+  const [profileSelectedBook, setProfileSelectedBook] = useState(null);
 
   // Chapter Reaction Modal state (RR-06 + Edit/Delete)
   const [showReactionModal, setShowReactionModal] = useState(false);
@@ -349,13 +356,17 @@ const compatibilityAuthorIds = [
   .sort()
   .join(',');
 
+const compatibilityContextKey = JSON.stringify([
+  resolvedBookId,
+  user?.id || '',
+]);
+const currentBookCompatibilityScores =
+  compatibilityScores[compatibilityContextKey] || {};
+
 
 
 useEffect(() => {
   let cancelled = false;
-
-  // Clear old scores when the book, user, or authors change.
-  setCompatibilityScores({});
 
   if (!resolvedBookId || !user?.id || !compatibilityAuthorIds) {
     return () => {
@@ -364,6 +375,7 @@ useEffect(() => {
   }
 
   const authorIds = compatibilityAuthorIds.split(',');
+  const contextKey = JSON.stringify([resolvedBookId, user.id]);
 
   async function fetchScores() {
     try {
@@ -374,7 +386,17 @@ useEffect(() => {
       );
 
       if (!cancelled) {
-        setCompatibilityScores(Object.fromEntries(scores));
+        const fetchedScores = Object.fromEntries(
+          [...scores].filter(([, score]) => score !== undefined)
+        );
+
+        setCompatibilityScores((previousScores) => ({
+          ...previousScores,
+          [contextKey]: {
+            ...(previousScores[contextKey] || {}),
+            ...fetchedScores,
+          },
+        }));
       }
     } catch (error) {
       console.warn('Could not load compatibility scores:', error);
@@ -923,11 +945,40 @@ useEffect(() => {
     }
   };
 
+  const handleReturnToOriginalBook = onReturnToOriginalBook || (() => {
+    setProfileSelectedBook(null);
+    setViewingProfileUserId(null);
+  });
+
+  if (profileSelectedBook) {
+    return (
+      <BookDetail
+        book={profileSelectedBook}
+        user={user}
+        onBack={() => setProfileSelectedBook(null)}
+        onUpdateStatus={onUpdateStatus}
+        onReturnToOriginalBook={handleReturnToOriginalBook}
+      />
+    );
+  }
+
   if (viewingProfileUserId) {
     return (
       <UserProfile
         userId={viewingProfileUserId}
         onBack={() => setViewingProfileUserId(null)}
+        onReturnToOriginalBook={handleReturnToOriginalBook}
+        onSelectBook={(selectedBook) => {
+          if (!selectedBook) return;
+          const bookId = selectedBook.book_id || selectedBook.bookId ||
+            selectedBook.id || selectedBook.open_library_id;
+          setProfileSelectedBook({
+            ...selectedBook,
+            id: bookId,
+            bookId,
+            coverUrl: selectedBook.cover_url || selectedBook.coverUrl || selectedBook.cover,
+          });
+        }}
       />
     );
   }
@@ -1161,7 +1212,8 @@ useEffect(() => {
               <BookReviews
                 reviews={reviewsList.map((review) => ({
                   ...review,
-                  compatibilityScore: compatibilityScores[review.userId] ?? null,
+                  compatibilityScore:
+                    currentBookCompatibilityScores[review.userId] ?? null,
                 }))}
                 currentUserId={user?.id}
                 onViewProfile={setViewingProfileUserId}
@@ -1351,7 +1403,9 @@ useEffect(() => {
                             </button>
 
                             {!isOwnReaction && (
-                              <CompatibilityLabel score={compatibilityScores[react.userId] ?? null}/>
+                              <CompatibilityLabel
+                                score={currentBookCompatibilityScores[react.userId] ?? null}
+                              />
                             )}
                           </div>
                         </div>
