@@ -36,6 +36,7 @@ import ReviewModal from '../../components/Reviews/ReviewModal';
 import ReviewForm from '../../reviews/ReviewForm';
 
 import CompatibilityLabel from '../../components/Reviews/CompatibilityLabel';
+import UserProfile from '../UserProfile/UserProfile';
 import './BookDetail.css';
 
 
@@ -119,9 +120,10 @@ export default function BookDetail({
   const [showReviewPrompt, setShowReviewPrompt] = useState(false);
 
   // Book Synopsis / Overview state
-  const [bookOverview, setBookOverview] = useState('');
-  const [overviewLoading, setOverviewLoading] = useState(true);
-  const [overviewExpanded, setOverviewExpanded] = useState(false);
+  const [bookOverview, setBookOverview] = useState(() =>
+    cleanBookOverview(book?.description)
+  );
+  const [overviewLoading, setOverviewLoading] = useState(false);
 
   // Saved reading status + shelf actions
   const [statusSaving, setStatusSaving] = useState(false);
@@ -143,21 +145,14 @@ export default function BookDetail({
   ).trim();
   const resolvedBookTitle = String(book?.title || 'Untitled Book').trim();
 
-  const amazonSearchUrl = book?.title
-    ? `https://www.amazon.com/s?${new URLSearchParams({
-        k: `${resolvedBookTitle} ${book?.author || ''}`.trim(),
-        i: 'stripbooks',
-      }).toString()}`
-    : '';
-
   // Fetch missing book overview/description automatically
   useEffect(() => {
     let cancelled = false;
 
     async function loadOverview() {
-      setBookOverview('');
-      setOverviewLoading(true);
-      setOverviewExpanded(false);
+      const existingDescription = cleanBookOverview(book?.description);
+      setBookOverview(existingDescription);
+      setOverviewLoading(!existingDescription);
 
       try {
         const overview = await fetchBookOverview(book);
@@ -351,15 +346,15 @@ export default function BookDetail({
     };
   }, [resolvedBookId, user?.id]);
 
-  const compatibilityAuthorIds = [
-    ...new Set([
-      ...reviewsList.map((review) => review.userId),
-      ...allBookReactions.map((reaction) => reaction.userId),
-    ]),
-  ]
-    .filter((id) => id && id !== user?.id)
-    .sort()
-    .join(',');
+const compatibilityAuthorIds = [
+  ...new Set([
+    ...reviewsList.map((review) => review.userId),
+    ...allBookReactions.map((reaction) => reaction.userId),
+  ]),
+]
+  .filter((id) => id && id !== user?.id)
+  .sort()
+  .join(',');
 
 const compatibilityContextKey = JSON.stringify([
   resolvedBookId,
@@ -373,22 +368,22 @@ const currentBookCompatibilityScores =
 useEffect(() => {
   let cancelled = false;
 
-    if (!resolvedBookId || !user?.id || !compatibilityAuthorIds) {
-      return () => {
-        cancelled = true;
-      };
-    }
+  if (!resolvedBookId || !user?.id || !compatibilityAuthorIds) {
+    return () => {
+      cancelled = true;
+    };
+  }
 
   const authorIds = compatibilityAuthorIds.split(',');
   const contextKey = JSON.stringify([resolvedBookId, user.id]);
 
-    async function fetchScores() {
-      try {
-        const scores = await loadCompatibilityScores(
-          resolvedBookId,
-          authorIds,
-          user.id
-        );
+  async function fetchScores() {
+    try {
+      const scores = await loadCompatibilityScores(
+        resolvedBookId,
+        authorIds,
+        user.id
+      );
 
       if (!cancelled) {
         const fetchedScores = Object.fromEntries(
@@ -408,12 +403,13 @@ useEffect(() => {
     }
   }
 
-    fetchScores();
+  fetchScores();
 
-    return () => {
-      cancelled = true;
-    };
-  }, [resolvedBookId, user?.id, compatibilityAuthorIds]);
+  return () => {
+    cancelled = true;
+  };
+}, [resolvedBookId, user?.id, compatibilityAuthorIds]);
+
 
   // Load the saved reading status and the user's shelves for this book.
   useEffect(() => {
@@ -547,6 +543,10 @@ useEffect(() => {
     // Currently Reading / Finished / Did Not Finish
     setStatusSaving(true);
     try {
+      // Only one book can hold the "current read" slot. Hand it over first:
+      // the previous holder loses its status and leaves the Current Reads
+      // shelf, otherwise saving this book as currently reading violates the
+      // one_current_read_per_user unique index and the whole save fails.
       let evicted = [];
       if (option === 'Currently Reading' && user?.id) {
         evicted = await clearOtherCurrentReads(user.id, resolvedBookId);
@@ -580,6 +580,9 @@ useEffect(() => {
         status: option,
       });
 
+      // A reading status also files the book on the matching default shelf
+      // and removes it from the other status shelves. Best-effort: the
+      // status itself is already saved if this fails.
       let shelfSuffix = '';
       try {
         const result = await syncBookToStatusShelf({
@@ -616,6 +619,8 @@ useEffect(() => {
       setStatusMessage(`Saved — ${option}.${shelfSuffix}${evictedNote}`);
       setTimeout(() => setStatusMessage(''), 3000);
 
+      // Ask instead of forcing: marking a book Finished opens a prompt, and
+      // the review form only opens when the user chooses to write one.
       if (option === 'Finished') {
         setShowReviewPrompt(true);
       }
@@ -783,6 +788,7 @@ useEffect(() => {
       setStatusError('You can only have 4 favorites. Remove a book first.');
       return;
     }
+
 
     setStatusSaving(true);
     setStatusError('');
@@ -1009,30 +1015,16 @@ useEffect(() => {
           {book?.author ? `by ${book.author}` : 'Author unknown'}
         </p>
 
-        {/* Status Dropdown & Buy on Amazon */}
+        {/* Status Dropdown */}
         <div className="status-dropdown-container" ref={statusMenuRef}>
-          <div className="book-detail-actions">
-            <button
-              type="button"
-              className="status-dropdown-btn"
-              onClick={toggleStatusDropdown}
-              disabled={statusSaving}
-            >
-              {statusSaving ? 'Saving…' : `${currentStatus} ▾`}
-            </button>
-
-            {amazonSearchUrl && (
-              <a
-                href={amazonSearchUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="amazon-buy-btn"
-                aria-label={`Buy ${resolvedBookTitle} on Amazon`}
-              >
-                Buy on Amazon ↗
-              </a>
-            )}
-          </div>
+          <button
+            type="button"
+            className="status-dropdown-btn"
+            onClick={toggleStatusDropdown}
+            disabled={statusSaving}
+          >
+            {statusSaving ? 'Saving…' : `${currentStatus} ▾`}
+          </button>
 
           {showDropdown && (
             <div className={`status-dropdown-menu ${menuAbove ? 'above' : ''}`}>
@@ -1107,23 +1099,9 @@ useEffect(() => {
         <p className="book-overview-text">
           {overviewLoading
             ? 'Loading overview…'
-            : !bookOverview
-              ? 'No overview is currently available from Open Library.'
-              : overviewExpanded || bookOverview.length <= 350
-                ? bookOverview
-                : bookOverview.slice(0, 350).replace(/\\s+\\S*$/, '') + '…'}
+            : bookOverview ||
+              'No overview is currently available from Open Library.'}
         </p>
-
-        {!overviewLoading && bookOverview.length > 350 && (
-          <button
-            type="button"
-            className="book-overview-toggle"
-            aria-expanded={overviewExpanded}
-            onClick={() => setOverviewExpanded(previous => !previous)}
-          >
-            {overviewExpanded ? 'See Less' : 'See More'}
-          </button>
-        )}
       </section>
 
       {/* Community Reviews & Reactions Tabs */}
@@ -1238,7 +1216,7 @@ useEffect(() => {
                     currentBookCompatibilityScores[review.userId] ?? null,
                 }))}
                 currentUserId={user?.id}
-                onViewProfile={onViewProfile}
+                onViewProfile={setViewingProfileUserId}
                 onEdit={(review) => setEditingReview(review)}
                 onDelete={(review) => setDeletingReview(review)}
               />
@@ -1404,7 +1382,7 @@ useEffect(() => {
                             type="button"
                             className="reviewer-avatar profile-link-avatar"
                             aria-label={`View ${react.reviewer}'s profile`}
-                            onClick={() => onViewProfile(react.userId)}
+                            onClick={() => setViewingProfileUserId(react.userId)}
                             disabled={!react.userId}
                           >
                             {react.profilePhotoUrl ? (
@@ -1418,7 +1396,7 @@ useEffect(() => {
                             <button
                               type="button"
                               className="reviewer-name profile-link-name"
-                              onClick={() => onViewProfile(react.userId)}
+                              onClick={() => setViewingProfileUserId(react.userId)}
                               disabled={!react.userId}
                             >
                               {react.reviewer}

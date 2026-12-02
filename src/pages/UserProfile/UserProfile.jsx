@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../../supabaseClient';
 import { fetchUserShelvesWithBooks } from '../../services/shelfService';
 import './UserProfile.css';
-import styles from '../Profile/Profile.module.css';
 
 const PROFILE_PHOTO_BUCKET = 'profile_images';
 
@@ -12,60 +11,52 @@ const publicPhotoUrl = (photoObject) => {
     .data.publicUrl || '';
 };
 
-function ShelfPreview({ shelf, onSelectBook }) {
-  const books = shelf.books || [];
-  const isFavorite = /favorite/i.test(shelf.name || '');
-
-  if (!books.length) return null;
+function BookTiles({ books, emptyMessage, onSelectBook }) {
+  if (!books.length) {
+    return <p className="public-profile-empty-books">{emptyMessage}</p>;
+  }
 
   return (
-    <section className={styles.shelfPreview}>
-      <div className={styles.previewHeader}>
-        <span className={styles.previewName}>
-          {shelf.name || 'Untitled Shelf'}
-        </span>
-        <span className={styles.previewFlower}>❀</span>
-        <span className={styles.previewCount}>
-          {books.length} {books.length === 1 ? 'book' : 'books'}
-        </span>
-      </div>
+    <div className="public-profile-books">
+      {books.map((book, index) => {
+        const title = book.title || 'Untitled book';
+        const cover = book.cover_url || book.coverUrl || book.cover;
 
-      <div className={`${styles.previewBooks} ${
-        isFavorite ? styles.favoritesBg : styles.currentReadsBg
-      }`}>
-        {books.map((book, index) => (
+        return (
           <button
             type="button"
-            key={book.id || book.book_id || index}
-            className={styles.previewBook}
-            title={book.title}
-            aria-label={`Open ${book.title}`}
+            className="public-profile-book"
+            key={book.id || `${book.book_id || book.open_library_id || title}-${index}`}
             onClick={() => onSelectBook?.({
               ...book,
-              bookId: book.book_id || book.bookId || book.id,
-              id: book.book_id || book.bookId || book.id,
-              coverUrl: book.cover_url || book.coverUrl || book.cover,
+              bookId: book.book_id || book.bookId || book.id || book.open_library_id,
+              id: book.book_id || book.bookId || book.id || book.open_library_id,
+              coverUrl: cover,
             })}
+            aria-label={`Open ${title}`}
+            disabled={!onSelectBook}
+            title={title}
           >
-            <span>{book.title}</span>
-            {(book.cover_url || book.coverUrl || book.cover) && (
-              <img
-                src={book.cover_url || book.coverUrl || book.cover}
-                alt={book.title}
-                loading="lazy"
-                onError={e => {
-                  e.currentTarget.style.display = 'none';
-                }}
-              />
+            {cover ? (
+              <img src={cover} alt={`Cover of ${title}`} loading="lazy" />
+            ) : (
+              <div className="public-profile-book-cover" aria-label={title}>
+                <span aria-hidden="true">{title}</span>
+              </div>
             )}
           </button>
-        ))}
-      </div>
-    </section>
+        );
+      })}
+    </div>
   );
 }
 
-export default function UserProfile({ userId, onBack, onSelectBook }) {
+export default function UserProfile({
+  userId,
+  onBack,
+  onReturnToOriginalBook,
+  onSelectBook,
+}) {
   const [profile, setProfile] = useState(null);
   const [shelves, setShelves] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -127,87 +118,200 @@ export default function UserProfile({ userId, onBack, onSelectBook }) {
     () => displayName.split(/\s+/).slice(0, 2).map((part) => part[0] || '').join('').toUpperCase(),
     [displayName]
   );
-  useEffect(() => {
-    if (!loading) {
-      document.querySelector('.public-reader-profile')
-        ?.scrollIntoView({ block: 'start' });
-    }
-  }, [userId, loading]);
-
-  const visibleShelves = shelves.filter(
-    shelf => shelf.books?.length > 0
+  const finishedShelf = shelves.find(
+    (shelf) => shelf.name?.trim().toLowerCase() === 'finished'
   );
+  const finishedBooks = finishedShelf?.books || [];
+  const activeShelf = shelves.find((shelf) => shelf.id === activeShelfId) || null;
+  const handleReturnToOriginalBook = onReturnToOriginalBook || onBack;
 
   return (
-    <div className={`${styles.profileContainer} public-reader-profile`}>
-      <div className={styles.mainView}>
-        <header className="public-reader-header">
+    <main className="public-profile-page">
+      <header className="public-profile-header">
+        {activeShelf ? (
           <button
             type="button"
-            className="public-reader-back"
-            onClick={onBack}
+            className="public-profile-back"
+            onClick={() => setActiveShelfId(null)}
+            aria-label="Back to this reader's profile"
           >
-            ← Back to book
+            <span aria-hidden="true">←</span> Back to profile
           </button>
-          <h1 className={styles.profileTitle}>Profile</h1>
-        </header>
-
-        {loading ? (
-          <p role="status">Loading profile…</p>
-        ) : profileError ? (
-          <p role="alert">{profileError}</p>
         ) : (
-          <>
-            <div className={styles.userInfoCard}>
-              <div className={styles.avatarWrapper}>
-                {photoUrl ? (
-                  <div className={styles.avatarImageWrap}>
-                    <img
-                      src={photoUrl}
-                      alt={`${displayName}'s profile`}
-                      className={styles.avatarImage}
-                    />
-                  </div>
-                ) : (
-                  <div className={styles.avatarCircle}>
-                    {initials || 'R'}
-                  </div>
-                )}
-              </div>
-
-              <h2 className={styles.userName}>
-                {displayName}
-              </h2>
-
-              {profile?.bio?.trim() && (
-                <p className={styles.userBio}>
-                  {profile.bio}
-                </p>
-              )}
-            </div>
-
-            <section className={styles.shelfSection}>
-              {shelvesError ? (
-                <p role="alert">{shelvesError}</p>
-              ) : visibleShelves.length ? (
-                <div className={styles.shelvesList}>
-                  {visibleShelves.map(shelf => (
-                    <ShelfPreview
-                      key={shelf.id}
-                      shelf={shelf}
-                      onSelectBook={onSelectBook}
-                    />
-                  ))}
-                </div>
-              ) : (
-                <p className="public-reader-empty">
-                  No books shared yet.
-                </p>
-              )}
-            </section>
-          </>
+          <button
+            type="button"
+            className="public-profile-back"
+            onClick={onBack}
+            aria-label="Go back to the book page"
+          >
+            <span aria-hidden="true">←</span> Back to book
+          </button>
         )}
-      </div>
-    </div>
+        <h1 className="public-profile-title">Profile</h1>
+        <button
+          type="button"
+          className="public-profile-original-book"
+          onClick={handleReturnToOriginalBook}
+          aria-label="Return to the original book page"
+          title="Return to the original book page"
+        >
+          <span aria-hidden="true">↶</span>
+          <span>Original book</span>
+        </button>
+      </header>
+
+      {!userId ? (
+        <section className="public-profile-error" role="alert">
+          <p>No reader profile was selected.</p>
+          <button type="button" onClick={onBack}>Return to book</button>
+        </section>
+      ) : loading ? (
+        <p className="public-profile-message" role="status">Loading profile…</p>
+      ) : profileError ? (
+        <section className="public-profile-error" role="alert">
+          <p>{profileError}</p>
+          <button type="button" onClick={onBack}>Return to book</button>
+        </section>
+      ) : activeShelf ? (
+        <section className="public-profile-shelf-detail" aria-labelledby="public-profile-active-shelf-title">
+          <div className="public-profile-shelf-summary">
+            <h2 id="public-profile-active-shelf-title">
+              {activeShelf.name || 'Untitled Shelf'}
+            </h2>
+            <p>
+              {(activeShelf.books || []).length}{' '}
+              {(activeShelf.books || []).length === 1 ? 'book' : 'books'}
+            </p>
+            {activeShelf.description && <p>{activeShelf.description}</p>}
+          </div>
+
+          {(activeShelf.books || []).length ? (
+            <div className="public-profile-shelf-book-list">
+              {activeShelf.books.map((book, index) => {
+                const title = book.title || 'Untitled book';
+                const cover = book.cover_url || book.coverUrl || book.cover;
+                const key = book.book_id || book.bookId || book.id || `${title}-${index}`;
+                const selectedBook = {
+                  ...book,
+                  bookId: book.book_id || book.bookId || book.id || book.open_library_id,
+                  id: book.book_id || book.bookId || book.id || book.open_library_id,
+                  coverUrl: cover,
+                };
+
+                return (
+                  <button
+                    type="button"
+                    className="public-profile-shelf-book-row"
+                    key={key}
+                    onClick={() => onSelectBook?.(selectedBook)}
+                    disabled={!onSelectBook}
+                    aria-label={`Open ${title}`}
+                  >
+                    <span className="public-profile-shelf-book-cover">
+                      <span aria-hidden="true">{title}</span>
+                      {cover && <img src={cover} alt="" loading="lazy" />}
+                    </span>
+                    <span className="public-profile-shelf-book-info">
+                      <span className="public-profile-shelf-book-title">{title}</span>
+                      <span className="public-profile-shelf-book-author">
+                        {book.author || 'Unknown author'}
+                      </span>
+                    </span>
+                    <span className="public-profile-shelf-book-chevron" aria-hidden="true">›</span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <p className="public-profile-empty">No books on this shelf yet.</p>
+          )}
+        </section>
+      ) : (
+        <>
+          <section className="public-profile-intro">
+            {photoUrl ? (
+              <img className="public-profile-avatar" src={photoUrl} alt={`${displayName}'s profile`} />
+            ) : (
+              <div className="public-profile-avatar public-profile-initials" aria-hidden="true">
+                {initials || 'R'}
+              </div>
+            )}
+            <h2>{displayName}</h2>
+            <p>{profile?.bio?.trim() || 'No bio added yet.'}</p>
+          </section>
+
+          <section className="public-profile-section" aria-labelledby="public-reads-title">
+            <button
+              type="button"
+              className="public-profile-section-heading public-profile-heading-button"
+              onClick={() => finishedShelf && setActiveShelfId(finishedShelf.id)}
+              disabled={!finishedShelf}
+              aria-label={`Open reads shelf, ${finishedBooks.length} ${finishedBooks.length === 1 ? 'book' : 'books'}`}
+            >
+              <span className="public-profile-heading-pill" id="public-reads-title">Reads</span>
+              <span className="public-profile-flower" aria-hidden="true">❀</span>
+              <span className="public-profile-count">
+                {finishedBooks.length} {finishedBooks.length === 1 ? 'book' : 'books'} ›
+              </span>
+            </button>
+            {shelvesError ? (
+              <p className="public-profile-message" role="alert">{shelvesError}</p>
+            ) : (
+              <div className="public-profile-shelf public-profile-favorites-bg">
+                <BookTiles
+                  books={finishedBooks}
+                  emptyMessage="No finished reads yet."
+                  onSelectBook={onSelectBook}
+                />
+              </div>
+            )}
+          </section>
+
+          <section className="public-profile-section" aria-labelledby="public-shelves-title">
+            <div className="public-profile-section-heading public-profile-section-label">
+              <h2 id="public-shelves-title">Shelves</h2>
+              <span className="public-profile-count-badge">{shelves.length}</span>
+            </div>
+            {shelvesError ? (
+              <p className="public-profile-message" role="alert">{shelvesError}</p>
+            ) : shelves.length === 0 ? (
+              <p className="public-profile-empty">This reader has no shelves yet.</p>
+            ) : (
+              <div className="public-profile-shelf-list">
+                {shelves.map((shelf) => {
+                  const books = shelf.books || [];
+                  const isFavorite = /favorite/i.test(shelf.name || '');
+                  return (
+                    <section className="public-profile-shelf-preview" key={shelf.id}>
+                      <button
+                        type="button"
+                        className="public-profile-section-heading public-profile-heading-button"
+                        onClick={() => setActiveShelfId(shelf.id)}
+                        aria-label={`Open ${shelf.name || 'Untitled Shelf'}, ${books.length} ${books.length === 1 ? 'book' : 'books'}`}
+                      >
+                        <span className="public-profile-heading-pill public-profile-shelf-pill">
+                          {shelf.name || 'Untitled Shelf'}
+                        </span>
+                        <span className="public-profile-flower" aria-hidden="true">❀</span>
+                        <span className="public-profile-count">
+                          {books.length} {books.length === 1 ? 'book' : 'books'} ›
+                        </span>
+                      </button>
+                      <div className={`public-profile-shelf ${isFavorite ? 'public-profile-favorites-bg' : 'public-profile-current-reads-bg'}`}>
+                        <BookTiles
+                          books={books}
+                          emptyMessage="No books on this shelf yet."
+                          onSelectBook={onSelectBook}
+                        />
+                      </div>
+                    </section>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        </>
+      )}
+    </main>
   );
 }
