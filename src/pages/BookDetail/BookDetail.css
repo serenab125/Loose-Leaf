@@ -927,3 +927,25 @@
 :root[data-theme="dark"] .book-overview-toggle {
   color: #f5e9dc;
 }
+
+/* Keep reading status and Amazon buttons proportional */
+.book-detail-actions .status-dropdown-btn,
+.book-detail-actions .amazon-buy-btn {
+  box-sizing: border-box;
+  height: 40px;
+  justify-content: center;
+  line-height: 1;
+  font-family: 'Inter', sans-serif;
+  padding: 0 10px;
+  white-space: nowrap;
+}
+
+.book-detail-actions .status-dropdown-btn {
+  width: 166px;
+  font-size: 14px;
+}
+
+.book-detail-actions .amazon-buy-btn {
+  width: 140px;
+  font-size: 12px;
+}

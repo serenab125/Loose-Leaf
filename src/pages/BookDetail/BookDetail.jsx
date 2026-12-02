@@ -148,6 +148,13 @@ export default function BookDetail({
   ).trim();
   const resolvedBookTitle = String(book?.title || 'Untitled Book').trim();
 
+  const amazonSearchUrl = book?.title
+  ? `https://www.amazon.com/s?${new URLSearchParams({
+      k: `${resolvedBookTitle} ${book?.author || ''}`.trim(),
+      i: 'stripbooks',
+    }).toString()}`
+  : '';
+  
   // Fetch missing book overview/description automatically
   useEffect(() => {
     let cancelled = false;
@@ -1030,8 +1037,10 @@ useEffect(() => {
           {book?.author ? `by ${book.author}` : 'Author unknown'}
         </p>
 
-        {/* Status Dropdown */}
-        <div className="status-dropdown-container" ref={statusMenuRef}>
+      
+      {/* Status Dropdown & Buy on Amazon */}
+      <div className="status-dropdown-container" ref={statusMenuRef}>
+        <div className="book-detail-actions">
           <button
             type="button"
             className="status-dropdown-btn"
@@ -1040,6 +1049,19 @@ useEffect(() => {
           >
             {statusSaving ? 'Saving…' : `${currentStatus} ▾`}
           </button>
+
+          {amazonSearchUrl && (
+            <a
+              href={amazonSearchUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="amazon-buy-btn"
+              aria-label={`Buy ${resolvedBookTitle} on Amazon`}
+            >
+              Buy on Amazon ↗
+            </a>
+          )}
+      </div>
 
           {showDropdown && (
             <div className={`status-dropdown-menu ${menuAbove ? 'above' : ''}`}>
