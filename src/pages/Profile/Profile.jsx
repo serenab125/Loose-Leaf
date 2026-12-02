@@ -2,6 +2,7 @@ import { useState, useRef, useEffect, useCallback } from 'react';
 import styles from './Profile.module.css';
 import AppDialog from '../../components/Dialog/AppDialog';
 import Cropper from 'react-easy-crop';
+import 'react-easy-crop/react-easy-crop.css';
 import { supabase } from '../../supabaseClient';
 import {
   fetchUserShelvesWithBooks,
@@ -107,6 +108,7 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
   const [saveMessage, setSaveMessage] = useState('');
   const [readingReminders, setReadingReminders] = useState(true);
   const [newRecommendations, setNewRecommendations] = useState(true);
+  const [defaultReadingTime, setDefaultReadingTime] = useState(30);
 
   // Shelf state
   const [shelves, setShelves] = useState([]);
@@ -183,7 +185,7 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
     async function loadProfileData() {
       const { data, error } = await supabase
         .from('profiles')
-        .select('full_name, bio, phone, photo_object, reading_reminders, new_recommendations')
+        .select('full_name, bio, phone, photo_object, reading_reminders, new_recommendations, default_reading_time')
         .eq('id', user.id)
         .single();
 
@@ -194,6 +196,7 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
         if (data.photo_object) setPhotoObject(data.photo_object);
         if (data.reading_reminders !== undefined) setReadingReminders(Boolean(data.reading_reminders));
         if (data.new_recommendations !== undefined) setNewRecommendations(Boolean(data.new_recommendations));
+        if (data.default_reading_time !== undefined) setDefaultReadingTime(Number(data.default_reading_time));
       }
     }
 
@@ -1441,6 +1444,25 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
                   const v = e.target.checked;
                   setNewRecommendations(v);
                   saveSetting('new_recommendations', v, () => setNewRecommendations(!v));
+                }}
+              />
+            </div>
+          </div>
+
+          <div className={styles.settingsGroup}>
+            <p className={styles.sectionHeader}>READING TIMER PREFERENCES</p>
+            <div className={styles.settingToggleItem}>
+              <span>Default Reading Time (minutes)</span>
+              <input
+                type="number"
+                className={styles.toggleSwitch}
+                min={1}
+                max={1440}
+                value={defaultReadingTime}
+                onChange={(e) => {
+                  const v = Math.min(1440, Math.max(1, Number(e.target.value) || 1));
+                  setDefaultReadingTime(v);
+                  saveSetting('default_reading_time', v, () => setDefaultReadingTime(defaultReadingTime));
                 }}
               />
             </div>
