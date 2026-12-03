@@ -31,6 +31,19 @@ const ORIGIN_PAGE_LABELS = {
   'reviews-preview': 'Reviews',
 }
 
+function getNavigationView(userId) {
+  const state = window.history.state
+  const path = window.location.pathname
+  if (
+    (path.startsWith('/book/') || path.startsWith('/reader/')) &&
+    state?.userId === userId &&
+    PAGE_ROUTES[state.looseleafOrigin]
+  ) {
+    return state.looseleafOrigin
+  }
+  return getViewFromUrl()
+}
+
 function getViewFromUrl() {
   const path = window.location.pathname
   if (path === '/reset-password') return 'reset'
@@ -196,7 +209,7 @@ function App() {
 
     function restoreNavigation() {
       const book = readSavedBook(user.id)
-      const nextView = getViewFromUrl()
+      const nextView = getNavigationView(user.id)
       const profileId = readPublicProfileId()
       const savedDepth = Number(window.history.state?.looseleafDepth)
       setPublicProfileId(profileId)
@@ -285,7 +298,7 @@ function App() {
     }
   }
 
-  const openBook = (book, requestedDepth) => {
+  const openBook = (book) => {
     const id = getBookId(book)
     if (!book || !id || !user?.id) return
 
@@ -301,12 +314,12 @@ function App() {
     }
 
     const route = `/book/${encodeURIComponent(id)}`
-    const nextDepth = Number.isFinite(requestedDepth)
-      ? requestedDepth
+    const nextDepth = window.location.pathname === route
+      ? navigationDepth
       : navigationDepth + 1
     if (window.location.pathname !== route) {
       window.history.pushState(
-        { looseleafBack: true, userId: user.id, looseleafDepth: nextDepth }, '', route
+        { looseleafBack: true, userId: user.id, looseleafDepth: nextDepth, looseleafOrigin: view }, '', route
       )
     }
     setPublicProfileId(null)
@@ -321,7 +334,7 @@ function App() {
     const nextDepth = navigationDepth + 1
     if (window.location.pathname !== route) {
       window.history.pushState(
-        { looseleafBack: true, userId: user.id, looseleafDepth: nextDepth }, '', route
+        { looseleafBack: true, userId: user.id, looseleafDepth: nextDepth, looseleafOrigin: view }, '', route
       )
     }
 
@@ -331,6 +344,18 @@ function App() {
   }
 
   const returnToOrigin = () => {
+    const state = window.history.state
+    if (
+      state?.looseleafBack &&
+      state.userId === user?.id &&
+      PAGE_ROUTES[state.looseleafOrigin] &&
+      Number.isInteger(state.looseleafDepth) &&
+      state.looseleafDepth > 0
+    ) {
+      window.history.go(-state.looseleafDepth)
+      return
+    }
+
     const originView = view === 'reset' ? 'home' : view
     const route = PAGE_ROUTES[originView] || PAGE_ROUTES.home
     setPublicProfileId(null)
@@ -361,7 +386,7 @@ function App() {
       const savedDepth = Number(window.history.state?.looseleafDepth)
       setPublicProfileId(profileId)
       setCurrentBook(book)
-      setView(getViewFromUrl())
+      setView(getNavigationView(user.id))
       setNavigationDepth(savedDepth || (book || profileId ? 1 : 0))
 
       if (!book && window.location.pathname.startsWith('/book/')) {
@@ -416,10 +441,10 @@ function App() {
           key={publicProfileId}
           userId={publicProfileId}
           onBack={navigateBack}
-          onReturnToOrigin={returnToOrigin}
+          onReturnToOriginalBook={returnToOrigin}
           navigationDepth={navigationDepth}
           originLabel={originLabel}
-          onSelectBook={(book, depth) => openBook(book, depth)}
+          onSelectBook={openBook}
         />
       </main>
     )

@@ -3,6 +3,7 @@ import { supabase } from '../../supabaseClient';
 import { fetchUserShelvesWithBooks } from '../../services/shelfService';
 import BackNavigationButton from '../../components/Navigation/BackNavigationButton';
 import './UserProfile.css';
+import styles from '../Profile/Profile.module.css';
 
 const PROFILE_PHOTO_BUCKET = 'profile_images';
 
@@ -18,7 +19,7 @@ function BookTiles({ books, emptyMessage, onSelectBook }) {
   }
 
   return (
-    <div className="public-profile-books">
+    <div className="public-profile-books public-profile-centered-books">
       {books.map((book, index) => {
         const title = book.title || 'Untitled book';
         const cover = book.cover_url || book.coverUrl || book.cover;
@@ -26,7 +27,7 @@ function BookTiles({ books, emptyMessage, onSelectBook }) {
         return (
           <button
             type="button"
-            className="public-profile-book"
+            className={styles.previewBook}
             key={book.id || `${book.book_id || book.open_library_id || title}-${index}`}
             onClick={() => onSelectBook?.({
               ...book,
@@ -65,7 +66,22 @@ export default function UserProfile({
   const [loading, setLoading] = useState(true);
   const [profileError, setProfileError] = useState('');
   const [shelvesError, setShelvesError] = useState('');
-  const [activeShelfId, setActiveShelfId] = useState(null);
+  const [activeShelfId, setActiveShelfId] = useState(
+    () => window.history.state?.looseleafShelfId || null
+  );
+
+  const selectShelf = (shelfId) => {
+    window.history.replaceState(
+      { ...window.history.state, looseleafShelfId: shelfId },
+      '',
+      window.location.href
+    );
+    setActiveShelfId(shelfId);
+  };
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+  }, [activeShelfId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -121,14 +137,24 @@ export default function UserProfile({
     () => displayName.split(/\s+/).slice(0, 2).map((part) => part[0] || '').join('').toUpperCase(),
     [displayName]
   );
-  const finishedShelf = shelves.find(
-    (shelf) => shelf.name?.trim().toLowerCase() === 'finished'
-  );
-  const finishedBooks = finishedShelf?.books || [];
+  const visibleShelves = shelves
+    .filter(shelf => (shelf.books || []).length > 0)
+    .sort((a, b) => {
+      const priority = name => {
+        const value = (name || '').trim().toLowerCase();
+        if (value === 'top 4 favorites') return 0;
+        if (value === 'current reads') return 1;
+        if (value === 'finished') return 2;
+        if (value === 'did not finish') return 3;
+        return 4;
+      };
+      return priority(a.name) - priority(b.name);
+    });
+
   const activeShelf = shelves.find((shelf) => shelf.id === activeShelfId) || null;
   const handleReturnToOriginalBook = onReturnToOriginalBook || onBack;
   const handleBackOne = () => {
-    if (activeShelfId) setActiveShelfId(null);
+    if (activeShelfId) selectShelf(null);
     else onBack?.();
   };
 
@@ -167,7 +193,7 @@ export default function UserProfile({
               {(activeShelf.books || []).length}{' '}
               {(activeShelf.books || []).length === 1 ? 'book' : 'books'}
             </p>
-            {activeShelf.description && <p>{activeShelf.description}</p>}
+
           </div>
 
           {(activeShelf.books || []).length ? (
@@ -222,67 +248,40 @@ export default function UserProfile({
               </div>
             )}
             <h2>{displayName}</h2>
-            <p>{profile?.bio?.trim() || 'No bio added yet.'}</p>
-          </section>
-
-          <section className="public-profile-section" aria-labelledby="public-reads-title">
-            <button
-              type="button"
-              className="public-profile-section-heading public-profile-heading-button"
-              onClick={() => finishedShelf && setActiveShelfId(finishedShelf.id)}
-              disabled={!finishedShelf}
-              aria-label={`Open reads shelf, ${finishedBooks.length} ${finishedBooks.length === 1 ? 'book' : 'books'}`}
-            >
-              <span className="public-profile-heading-pill" id="public-reads-title">Reads</span>
-              <span className="public-profile-flower" aria-hidden="true">❀</span>
-              <span className="public-profile-count">
-                {finishedBooks.length} {finishedBooks.length === 1 ? 'book' : 'books'} ›
-              </span>
-            </button>
-            {shelvesError ? (
-              <p className="public-profile-message" role="alert">{shelvesError}</p>
-            ) : (
-              <div className="public-profile-shelf public-profile-favorites-bg">
-                <BookTiles
-                  books={finishedBooks}
-                  emptyMessage="No finished reads yet."
-                  onSelectBook={(book) => onSelectBook?.(book, navigationDepth + 1)}
-                />
-              </div>
-            )}
+            {profile?.bio?.trim() && <p>{profile.bio.trim()}</p>}
           </section>
 
           <section className="public-profile-section" aria-labelledby="public-shelves-title">
             <div className="public-profile-section-heading public-profile-section-label">
               <h2 id="public-shelves-title">Shelves</h2>
-              <span className="public-profile-count-badge">{shelves.length}</span>
+              <span className="public-profile-count-badge">{visibleShelves.length}</span>
             </div>
             {shelvesError ? (
               <p className="public-profile-message" role="alert">{shelvesError}</p>
-            ) : shelves.length === 0 ? (
-              <p className="public-profile-empty">This reader has no shelves yet.</p>
+            ) : visibleShelves.length === 0 ? (
+              <p className="public-profile-empty">No books shared yet.</p>
             ) : (
               <div className="public-profile-shelf-list">
-                {shelves.map((shelf) => {
+                {visibleShelves.map((shelf) => {
                   const books = shelf.books || [];
                   const isFavorite = /favorite/i.test(shelf.name || '');
                   return (
-                    <section className="public-profile-shelf-preview" key={shelf.id}>
+                    <section className={styles.shelfPreview} key={shelf.id}>
                       <button
                         type="button"
-                        className="public-profile-section-heading public-profile-heading-button"
-                        onClick={() => setActiveShelfId(shelf.id)}
+                        className={styles.previewHeader}
+                        onClick={() => selectShelf(shelf.id)}
                         aria-label={`Open ${shelf.name || 'Untitled Shelf'}, ${books.length} ${books.length === 1 ? 'book' : 'books'}`}
                       >
-                        <span className="public-profile-heading-pill public-profile-shelf-pill">
+                        <span className={styles.previewName}>
                           {shelf.name || 'Untitled Shelf'}
                         </span>
-                        <span className="public-profile-flower" aria-hidden="true">❀</span>
-                        <span className="public-profile-count">
+                        <span className={styles.previewFlower} aria-hidden="true">❀</span>
+                        <span className={styles.previewCount}>
                           {books.length} {books.length === 1 ? 'book' : 'books'} ›
                         </span>
                       </button>
-                      <div className={`public-profile-shelf ${isFavorite ? 'public-profile-favorites-bg' : 'public-profile-current-reads-bg'}`}>
+                      <div className={`${styles.previewBooks} ${isFavorite ? styles.favoritesBg : styles.currentReadsBg}`}>
                         <BookTiles
                           books={books}
                           emptyMessage="No books on this shelf yet."

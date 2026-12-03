@@ -37,7 +37,6 @@ import ReviewForm from '../../reviews/ReviewForm';
 
 import CompatibilityLabel from '../../components/Reviews/CompatibilityLabel';
 import BackNavigationButton from '../../components/Navigation/BackNavigationButton';
-import UserProfile from '../UserProfile/UserProfile';
 import './BookDetail.css';
 
 
@@ -85,6 +84,7 @@ export default function BookDetail({
   user,
   onBack,
   onUpdateStatus,
+  onViewProfile,
   onReturnToOriginalBook,
   navigationDepth = 1,
   originLabel = 'original page',
@@ -94,8 +94,6 @@ export default function BookDetail({
   const statusMenuRef = useRef(null);
   const [currentStatus, setCurrentStatus] = useState('Set Status');
   const [activeTab, setActiveTab] = useState('reviews');
-  const [viewingProfileUserId, setViewingProfileUserId] = useState(null);
-  const [profileSelectedBook, setProfileSelectedBook] = useState(null);
 
   // Chapter Reaction Modal state (RR-06 + Edit/Delete)
   const [showReactionModal, setShowReactionModal] = useState(false);
@@ -123,10 +121,9 @@ export default function BookDetail({
   const [showReviewPrompt, setShowReviewPrompt] = useState(false);
 
   // Book Synopsis / Overview state
-  const [bookOverview, setBookOverview] = useState(() =>
-    cleanBookOverview(book?.description)
-  );
-  const [overviewLoading, setOverviewLoading] = useState(false);
+  const [bookOverview, setBookOverview] = useState('');
+  const [overviewLoading, setOverviewLoading] = useState(true);
+  const [overviewExpanded, setOverviewExpanded] = useState(false);
 
   // Saved reading status + shelf actions
   const [statusSaving, setStatusSaving] = useState(false);
@@ -160,9 +157,9 @@ export default function BookDetail({
     let cancelled = false;
 
     async function loadOverview() {
-      const existingDescription = cleanBookOverview(book?.description);
-      setBookOverview(existingDescription);
-      setOverviewLoading(!existingDescription);
+      setBookOverview('');
+      setOverviewLoading(true);
+      setOverviewExpanded(false);
 
       try {
         const overview = await fetchBookOverview(book);
@@ -955,52 +952,8 @@ useEffect(() => {
     }
   };
 
-  const handleReturnToOriginalBook = onReturnToOriginalBook || (() => {
-    setProfileSelectedBook(null);
-    setViewingProfileUserId(null);
-  });
-
+  const handleReturnToOriginalBook = onReturnToOriginalBook || onBack;
   const handleBackOne = onBack || handleReturnToOriginalBook;
-
-  if (profileSelectedBook) {
-    return (
-      <BookDetail
-        book={profileSelectedBook.book}
-        user={user}
-        onBack={() => setProfileSelectedBook(null)}
-        onUpdateStatus={onUpdateStatus}
-        onReturnToOriginalBook={handleReturnToOriginalBook}
-        navigationDepth={profileSelectedBook.navigationDepth}
-        originLabel={originLabel}
-      />
-    );
-  }
-
-  if (viewingProfileUserId) {
-    return (
-      <UserProfile
-        userId={viewingProfileUserId}
-        onBack={() => setViewingProfileUserId(null)}
-        onReturnToOriginalBook={handleReturnToOriginalBook}
-        navigationDepth={navigationDepth + 1}
-        originLabel={originLabel}
-        onSelectBook={(selectedBook, selectedDepth) => {
-          if (!selectedBook) return;
-          const bookId = selectedBook.book_id || selectedBook.bookId ||
-            selectedBook.id || selectedBook.open_library_id;
-          setProfileSelectedBook({
-            book: {
-              ...selectedBook,
-              id: bookId,
-              bookId,
-              coverUrl: selectedBook.cover_url || selectedBook.coverUrl || selectedBook.cover,
-            },
-            navigationDepth: selectedDepth || navigationDepth + 2,
-          });
-        }}
-      />
-    );
-  }
 
   return (
     <main
@@ -1136,9 +1089,23 @@ useEffect(() => {
         <p className="book-overview-text">
           {overviewLoading
             ? 'Loading overview…'
-            : bookOverview ||
-              'No overview is currently available from Open Library.'}
+            : !bookOverview
+              ? 'No overview is currently available from Open Library.'
+              : overviewExpanded || bookOverview.length <= 350
+                ? bookOverview
+                : bookOverview.slice(0, 350).replace(/\s+\S*$/, '') + '…'}
         </p>
+
+        {!overviewLoading && bookOverview.length > 350 && (
+          <button
+            type="button"
+            className="book-overview-toggle"
+            aria-expanded={overviewExpanded}
+            onClick={() => setOverviewExpanded(previous => !previous)}
+          >
+            {overviewExpanded ? 'See Less' : 'See More'}
+          </button>
+        )}
       </section>
 
       {/* Community Reviews & Reactions Tabs */}
@@ -1253,7 +1220,7 @@ useEffect(() => {
                     currentBookCompatibilityScores[review.userId] ?? null,
                 }))}
                 currentUserId={user?.id}
-                onViewProfile={setViewingProfileUserId}
+                onViewProfile={onViewProfile}
                 onEdit={(review) => setEditingReview(review)}
                 onDelete={(review) => setDeletingReview(review)}
               />
@@ -1419,7 +1386,7 @@ useEffect(() => {
                             type="button"
                             className="reviewer-avatar profile-link-avatar"
                             aria-label={`View ${react.reviewer}'s profile`}
-                            onClick={() => setViewingProfileUserId(react.userId)}
+                            onClick={() => onViewProfile?.(react.userId)}
                             disabled={!react.userId}
                           >
                             {react.profilePhotoUrl ? (
@@ -1433,7 +1400,7 @@ useEffect(() => {
                             <button
                               type="button"
                               className="reviewer-name profile-link-name"
-                              onClick={() => setViewingProfileUserId(react.userId)}
+                              onClick={() => onViewProfile?.(react.userId)}
                               disabled={!react.userId}
                             >
                               {react.reviewer}

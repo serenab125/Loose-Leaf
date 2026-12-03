@@ -656,3 +656,11 @@
 :root[data-theme="dark"] .public-shelf-description {
   color: #bca99a;
 }
+
+/* Match personal profile shelf alignment */
+.public-profile-centered-books {
+  width: 100%;
+  justify-content: center;
+  justify-content: safe center;
+  min-width: 0;
+}
