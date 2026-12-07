@@ -1,3 +1,4 @@
+import AppIcon from "../../components/Icons/AppIcon.jsx";
 import AppDialog from '../../components/Dialog/AppDialog';
 import { useEffect, useRef, useState } from 'react';
 import { supabase } from '../../supabaseClient';
@@ -1011,7 +1012,7 @@ useEffect(() => {
               className="amazon-buy-btn"
               aria-label={`Buy ${resolvedBookTitle} on Amazon`}
             >
-              Buy on Amazon ↗
+              Buy on Amazon <AppIcon name="external" />
             </a>
           )}
       </div>
@@ -1256,7 +1257,7 @@ useEffect(() => {
           /* RR-07 AC 3 & RR-08 AC 3: Error state keeping spoilers hidden */
           <div className="reactions-locked-card" role="alert">
             <div className="reactions-lock-icon" aria-hidden="true">
-              ⚠️
+              <AppIcon name="warning" />
             </div>
             <h3 className="reactions-locked-title">Reactions unavailable</h3>
             <p className="reactions-locked-text">{reactionsLoadError}</p>
@@ -1265,7 +1266,7 @@ useEffect(() => {
           /* RR-08 AC 2: Locked state until user establishes a reading position */
           <div className="reactions-locked-card">
             <div className="reactions-lock-icon" aria-hidden="true">
-              🔒
+              <AppIcon name="lock" />
             </div>
             <h3 className="reactions-locked-title">Reactions are locked</h3>
             <p className="reactions-locked-text">

@@ -1,3 +1,4 @@
+import AppIcon from "../../components/Icons/AppIcon.jsx";
 
 import { useEffect, useRef, useState } from "react";
 import BookRow from "./BookRow";
@@ -301,7 +302,7 @@ export default function Search({ onSelectBook }) {
 
                     <div className="search-bar-container">
                         <span className="search-icon" aria-hidden="true">
-                            🔍
+                            <AppIcon name="search" />
                         </span>
 
                         <input

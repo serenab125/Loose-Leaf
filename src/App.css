@@ -236,3 +236,78 @@ body {
   --ll-color-d89b32: #c5b2a3;
   --ll-stroke-552a0e: #f5e9dc;
 }
+
+
+/* LooseLeaf mobile viewport improvements */
+
+@media (max-width: 600px) {
+
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  input:not([type="checkbox"]):not([type="radio"]),
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
+
+  #root,
+  #root > main {
+    min-height: 100dvh;
+  }
+
+  .bottom-nav {
+    height: calc(68px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  .bottom-nav button {
+    min-height: 44px;
+  }
+
+  .app-content {
+    padding-bottom: calc(85px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+@media (display-mode: standalone) {
+
+  :root {
+    --ll-safe-background: #fdf8f3;
+  }
+
+  :root[data-theme="dark"] {
+    --ll-safe-background: #241e1a;
+  }
+
+  html,
+  body {
+    background: var(--ll-safe-background);
+  }
+
+  #root > main {
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+
+  body::before {
+    content: "";
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: env(safe-area-inset-top, 0px);
+    background: var(--ll-safe-background);
+    z-index: 10000;
+    pointer-events: none;
+  }
+}
+
+/* LooseLeaf SVG icon alignment */
+
+.ll-app-icon {
+  display: inline-block;
+  flex-shrink: 0;
+  vertical-align: middle;
+  box-sizing: border-box;
+}

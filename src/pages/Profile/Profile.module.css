@@ -1927,3 +1927,29 @@
 :global(:root[data-theme="dark"]) .cancelProfileBtn {
   color: #e7d1bd;
 }
+
+/* LooseLeaf SVG icon alignment */
+
+.previewFlower {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.modalFlower {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+
+/* Enhanced favorites gradient */
+
+.favoritesBg {
+  background: linear-gradient(
+    180deg,
+    #f2d8d7 0%,
+    #f7f0e7 50%,
+    #dce5c6 100%
+  );
+}

@@ -342,7 +342,12 @@ function App() {
     setView('login')
   }
 
+  const [profileReset, setProfileReset] = useState(0)
+
   const goTo = (nextView) => {
+    if (nextView === 'profile') {
+      setProfileReset(value => value + 1)
+    }
     setPublicProfileId(null)
     setCurrentBook(null)
     setView(nextView)
@@ -557,6 +562,7 @@ function App() {
           <Search onSelectBook={openBook} />
         ) : view === 'profile' ? (
           <Profile
+            profileReset={profileReset}
             darkMode={darkMode}
             setDarkMode={setDarkMode}
             user={user}

@@ -1,3 +1,4 @@
+import AppIcon from "../Icons/AppIcon.jsx";
 import { useEffect, useRef, useId } from 'react';
 import './AppDialog.css';
 
@@ -35,7 +36,7 @@ export default function AppDialog({
         (onCancel || onConfirm)();
       }}
     >
-      <span className="ll-dialog-flower">❀</span>
+      <span className="ll-dialog-flower"><AppIcon name="flower" /></span>
       <h2 id={titleId}>{title}</h2>
       <p id={messageId}>{message}</p>
 

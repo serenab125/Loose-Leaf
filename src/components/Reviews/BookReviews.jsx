@@ -1,3 +1,4 @@
+import AppIcon from "../Icons/AppIcon.jsx";
 import ExpandableReviewText from './ExpandableReviewText';
 
 import { useState } from 'react';
@@ -105,7 +106,7 @@ export default function BookReviews({
                 onClick={() => onEdit?.(review)}
                 disabled={!onEdit}
               >
-                ✎
+                <AppIcon name="pencil" />
               </button>
 
               <button

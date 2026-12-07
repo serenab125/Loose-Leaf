@@ -1,3 +1,4 @@
+import AppIcon from "../../components/Icons/AppIcon.jsx";
 import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../../supabaseClient';
 import { fetchUserShelvesWithBooks } from '../../services/shelfService';
@@ -167,7 +168,7 @@ export default function UserProfile({
           onBackOne={handleBackOne}
           onReturnToOrigin={handleReturnToOriginalBook}
         />
-        <h1 className="public-profile-title">Profile</h1>
+
         <span className="public-profile-header-spacer" aria-hidden="true" />
       </header>
 
@@ -276,7 +277,7 @@ export default function UserProfile({
                         <span className={styles.previewName}>
                           {shelf.name || 'Untitled Shelf'}
                         </span>
-                        <span className={styles.previewFlower} aria-hidden="true">❀</span>
+                        <span className={styles.previewFlower} aria-hidden="true"><AppIcon name="flower" /></span>
                         <span className={styles.previewCount}>
                           {books.length} {books.length === 1 ? 'book' : 'books'} ›
                         </span>

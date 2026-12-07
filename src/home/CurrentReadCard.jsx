@@ -1,3 +1,4 @@
+import AppIcon from "../components/Icons/AppIcon.jsx";
 // HS-02: Current Read Card
 // Displays the user's current book or an empty state.
 
@@ -20,7 +21,7 @@ function CurrentReadCard({ book, coverUrl, onPickBook, onContinueReading }) {
               />
             ) : (
               <div className="current-read-placeholder">
-                <span>📖</span>
+                <span><AppIcon name="book" /></span>
               </div>
             )}
 

@@ -1,3 +1,4 @@
+import AppIcon from "../components/Icons/AppIcon.jsx";
 import { useEffect, useState } from 'react';
 import { fetchSmartRecommendations } from '../services/recommendationService';
 import HomeCarousel from './HomeCarousel';
@@ -117,9 +118,9 @@ export function Home({
         {/* Angela's LooseLeaf Homepage Header */}
         <header className={styles.brandHeader}>
           <div className={styles.logoWrapper}>
-            <span className={styles.leafIcon}>🍃</span>
+            <span className={styles.leafIcon}><AppIcon name="leaf" /></span>
             <h1 className={styles.brandTitle}>LooseLeaf</h1>
-            <span className={styles.leafIcon}>🍃</span>
+            <span className={styles.leafIcon}><AppIcon name="leaf" /></span>
           </div>
           <div className={styles.headerDivider} />
         </header>

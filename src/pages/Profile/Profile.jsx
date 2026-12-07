@@ -1,3 +1,4 @@
+import AppIcon from "../../components/Icons/AppIcon.jsx";
 import ExpandableReviewText from '../../components/Reviews/ExpandableReviewText';
 import { fetchMyBookPageReactions } from '../../services/pageReactionService';
 import { useState, useRef, useEffect, useCallback } from 'react';
@@ -38,7 +39,7 @@ const SHELF_NAME_SUGGESTIONS = [
   'Book Club',
 ];
 
-export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
+export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode, profileReset }) {
   const [view, setView] = useState('main');
   const [appDialog, setAppDialog] = useState(null);
   // Shelf whose full page is open (view === 'shelfDetail').
@@ -687,6 +688,31 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
       setIsSaving(false);
     }
   };
+  const lastProfileReset = useRef(profileReset);
+
+  useEffect(() => {
+    if (lastProfileReset.current === profileReset) return;
+    lastProfileReset.current = profileReset;
+
+    if (isSaving || photoUploading || renameSaving) return;
+
+    if (view === 'edit') {
+      if (!window.confirm('Leave without saving your profile changes?')) return;
+      cancelProfileEditor();
+    } else {
+      setView('main');
+    }
+
+    setActiveShelfId(null);
+    setDetailEditing(false);
+    setShowRenameShelf(false);
+    setShowAddBookModal(false);
+    setShowNewShelfModal(false);
+    setAppDialog(null);
+
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }, [profileReset]);
+
   const openShelfDetail = (shelfId) => {
     setActiveShelfId(shelfId);
     setShelfDetailFrom(view);
@@ -792,7 +818,7 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
           <span className={styles.previewName}>
             {shelf.name || 'Untitled Shelf'}
           </span>
-          <span className={styles.previewFlower}>❀</span>
+          <span className={styles.previewFlower}><AppIcon name="flower" /></span>
           <span className={styles.previewCount}>
             {books.length} {books.length === 1 ? 'book' : 'books'} ›
           </span>
@@ -893,7 +919,7 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
                   onClick={() => beginEditShelf(shelf)}
                   aria-label={`Edit ${shelf.name}`}
                 >
-                  ✎
+                  <AppIcon name="pencil" />
                 </button>
                 {!isProtectedShelf(shelf) && (
                   <button
@@ -902,7 +928,7 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
                     onClick={() => handleDeleteShelf(shelf.id)}
                     aria-label={`Delete ${shelf.name}`}
                   >
-                    🗑
+                    <AppIcon name="trash" />
                   </button>
                 )}
               </>
@@ -1007,7 +1033,7 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
               onClick={() => setView('settings')}
               aria-label="Settings"
             >
-              ⚙
+              <AppIcon name="settings" />
             </button>
           </header>
 
@@ -1022,14 +1048,14 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
                   />
                 </div>
               ) : (
-                <div className={styles.avatarCircle}>👤</div>
+                <div className={styles.avatarCircle}><AppIcon name="user" /></div>
               )}
               <button
                 type="button"
                 className={styles.editBadge}
                 onClick={openProfileEditor}
               >
-                ✎
+                <AppIcon name="pencil" />
               </button>
             </div>
             <h2 className={styles.userName}>{fullName || 'Jane Reader'}</h2>
@@ -1317,7 +1343,7 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
                 />
               </div>
             ) : (
-              <div className={styles.avatarCircle}>👤</div>
+              <div className={styles.avatarCircle}><AppIcon name="user" /></div>
             )}
             <input
               type="file"
@@ -1354,7 +1380,7 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
               disabled={photoUploading || isSaving}
               title={photoUploading ? 'Uploading…' : 'Change photo'}
             >
-              {photoUploading ? '⏳' : '✎'}
+              {photoUploading ? "..." : <AppIcon name="pencil" />}
             </button>
             {photoUploadError && (
               <p className={styles.saveFeedback} style={{ textAlign: 'center' }}>{photoUploadError}</p>
@@ -1745,7 +1771,7 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
             aria-modal="true"
             aria-label="Rename Shelf"
           >
-            <span className={styles.modalFlower}>❀</span>
+            <span className={styles.modalFlower}><AppIcon name="flower" /></span>
             <h2 className={styles.modalTitle}>Rename Shelf</h2>
 
             <input
@@ -1796,7 +1822,7 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
             aria-labelledby="profile-create-shelf-title"
             onClick={(e) => e.stopPropagation()}
           >
-            <span className={styles.modalFlower} aria-hidden="true">❀</span>
+            <span className={styles.modalFlower} aria-hidden="true"><AppIcon name="flower" /></span>
             <h2 className={styles.modalTitle} id="profile-create-shelf-title">
               New Shelf
             </h2>
@@ -1862,7 +1888,7 @@ export function Profile({ user, logout, onSelectBook, darkMode, setDarkMode }) {
             aria-labelledby="profile-add-books-title"
             onClick={(e) => e.stopPropagation()}
           >
-            <span className={styles.modalFlower} aria-hidden="true">❀</span>
+            <span className={styles.modalFlower} aria-hidden="true"><AppIcon name="flower" /></span>
             <h2 className={styles.modalTitle} id="profile-add-books-title">
               Add Books
             </h2>

@@ -1,3 +1,4 @@
+import AppIcon from "../Icons/AppIcon.jsx";
 import { useState, useEffect } from 'react';
 import {
   getReadingSessions,
@@ -221,16 +222,16 @@ export default function ReadingHistory({
           >
             ← Back
           </button>
-          <span>❀</span>
+          <span><AppIcon name="flower" /></span>
         </div>
       )}
 
       {!view && (
         <>
       <div className="rh-heading">
-        <span>❀</span>
+        <span><AppIcon name="flower" /></span>
         <h2>Your Reading Journey</h2>
-        <span>❀</span>
+        <span><AppIcon name="flower" /></span>
       </div>
 
       <button
@@ -239,7 +240,7 @@ export default function ReadingHistory({
         disabled={saving}
         aria-expanded={view === 'log'}
       >
-        <span className="rh-symbol">◷</span>
+        <span className="rh-symbol"><AppIcon name="clock" /></span>
         <span>
           <strong>My Reading Log</strong>
           <small>Every page is a little progress.</small>
@@ -253,7 +254,7 @@ export default function ReadingHistory({
         disabled={saving}
         aria-expanded={view === 'journal'}
       >
-        <span className="rh-symbol">✎</span>
+        <span className="rh-symbol"><AppIcon name="pencil" /></span>
         <span>
           <strong>My Reading Journal</strong>
           <small>A space for your bookish thoughts.</small>
