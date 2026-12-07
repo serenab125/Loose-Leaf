@@ -23,6 +23,61 @@ const PAGE_ROUTES = {
   timer: '/timer',
 }
 
+
+function BottomNavigation({ view, goTo }) {
+  return (
+    <nav className="bottom-nav" aria-label="Main navigation">
+      <button
+        type="button"
+        className={view === 'home' ? 'active' : ''}
+        onClick={() => goTo('home')}
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+          <polyline points="9 22 9 12 15 12 15 22" />
+        </svg>
+        <span>Home</span>
+      </button>
+
+      <button
+        type="button"
+        className={view === 'timer' ? 'active' : ''}
+        onClick={() => goTo('timer')}
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          <circle cx="12" cy="12" r="10" />
+          <polyline points="12 6 12 12 16 14" />
+        </svg>
+        <span>Timer</span>
+      </button>
+
+      <button
+        type="button"
+        className={view === 'search' ? 'active' : ''}
+        onClick={() => goTo('search')}
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          <circle cx="11" cy="11" r="8" />
+          <line x1="21" y1="21" x2="16.65" y2="16.65" />
+        </svg>
+        <span>Search</span>
+      </button>
+
+      <button
+        type="button"
+        className={view === 'profile' ? 'active' : ''}
+        onClick={() => goTo('profile')}
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+          <circle cx="12" cy="7" r="4" />
+        </svg>
+        <span>Profile</span>
+      </button>
+    </nav>
+  )
+}
+
 const ORIGIN_PAGE_LABELS = {
   home: 'Home',
   search: 'Search',
@@ -435,41 +490,53 @@ function App() {
 
   if (publicProfileId && view !== 'quiz') {
     const originLabel = ORIGIN_PAGE_LABELS[view] || 'original page'
+
     return (
       <main>
-        <UserProfile
-          key={publicProfileId}
-          userId={publicProfileId}
-          onBack={navigateBack}
-          onReturnToOriginalBook={returnToOrigin}
-          navigationDepth={navigationDepth}
-          originLabel={originLabel}
-          onSelectBook={openBook}
-        />
+        <div className="app-content">
+          <UserProfile
+            key={publicProfileId}
+            userId={publicProfileId}
+            onBack={navigateBack}
+            onReturnToOriginalBook={returnToOrigin}
+            navigationDepth={navigationDepth}
+            originLabel={originLabel}
+            onSelectBook={openBook}
+          />
+
+          <BottomNavigation view={null} goTo={goTo} />
+        </div>
       </main>
     )
   }
 
+
   if (currentBook) {
     const originLabel = ORIGIN_PAGE_LABELS[view] || 'original page'
+
     return (
       <main>
-        <BookDetail
-          key={getBookId(currentBook)}
-          onViewProfile={openPublicProfile}
-          book={currentBook}
-          user={user}
-          onBack={navigateBack}
-          onReturnToOriginalBook={returnToOrigin}
-          navigationDepth={navigationDepth}
-          originLabel={originLabel}
-          onUpdateStatus={(book, status) => {
-            console.log(`Updated ${book?.title} to status: ${status}`)
-          }}
-        />
+        <div className="app-content">
+          <BookDetail
+            key={getBookId(currentBook)}
+            onViewProfile={openPublicProfile}
+            book={currentBook}
+            user={user}
+            onBack={navigateBack}
+            onReturnToOriginalBook={returnToOrigin}
+            navigationDepth={navigationDepth}
+            originLabel={originLabel}
+            onUpdateStatus={(book, status) => {
+              console.log(`Updated ${book?.title} to status: ${status}`)
+            }}
+          />
+
+          <BottomNavigation view={null} goTo={goTo} />
+        </div>
       </main>
     )
   }
+
 
   return (
     <main>
@@ -528,56 +595,8 @@ function App() {
         )}
 
         {view !== 'quiz' && (
-          <nav className="bottom-nav" aria-label="Main navigation">
-            <button
-              type="button"
-              className={view === 'home' ? 'active' : ''}
-              onClick={() => goTo('home')}
-            >
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
-                <polyline points="9 22 9 12 15 12 15 22" />
-              </svg>
-              <span>Home</span>
-            </button>
-
-            <button
-              type="button"
-              className={view === 'timer' ? 'active' : ''}
-              onClick={() => goTo('timer')}
-            >
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <circle cx="12" cy="12" r="10" />
-                <polyline points="12 6 12 12 16 14" />
-              </svg>
-              <span>Timer</span>
-            </button>
-
-            <button
-              type="button"
-              className={view === 'search' ? 'active' : ''}
-              onClick={() => goTo('search')}
-            >
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <circle cx="11" cy="11" r="8" />
-                <line x1="21" y1="21" x2="16.65" y2="16.65" />
-              </svg>
-              <span>Search</span>
-            </button>
-
-            <button
-              type="button"
-              className={view === 'profile' ? 'active' : ''}
-              onClick={() => goTo('profile')}
-            >
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-                <circle cx="12" cy="7" r="4" />
-              </svg>
-              <span>Profile</span>
-            </button>
-          </nav>
-        )}
+          <BottomNavigation view={view} goTo={goTo} />
+          )}
       </div>
     </main>
   )
